@@ -2,15 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Nuevo plan</title>
+  <title>Nuevo plan · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Crear un plan terapéutico</h1>
-<p>Solo aparecen las asignaciones activas que no tienen un plan vigente.</p>
+<h1>Nuevo plan terapéutico</h1>
+<p class="subtitulo">Para casos activos que todavía no tienen un plan vigente.</p>
 
 <form id="formPlan" action="/registra_plan" method="POST">
 <table class="tabla-form">
@@ -48,10 +48,11 @@
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Crear plan</button></td>
+    <td><button type="submit">Crear plan</button> <a class="boton secundario" href="/planes">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

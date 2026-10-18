@@ -2,14 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Registrar terapeuta</title>
+  <title>Registrar terapeuta · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Registrar un terapeuta</h1>
+<h1>Registrar terapeuta</h1>
 
 <form id="formTerapeuta" action="/registra_terapeuta" method="POST">
 <table class="tabla-form">
@@ -46,10 +46,11 @@
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Registrar</button></td>
+    <td><button type="submit">Registrar</button> <a class="boton secundario" href="/terapeutas">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

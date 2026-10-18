@@ -1,8 +1,3 @@
--- =====================================================================
--- 03_datos.sql  (GENERADO por generar_datos.py, no editar a mano)
--- Datos ficticios. Cargar en una base recién creada:
---     psql -U terapia_user -d terapia -f 03_datos.sql
--- =====================================================================
 BEGIN;
 
 INSERT INTO areas (nombre, descripcion) VALUES

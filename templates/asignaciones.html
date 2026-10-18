@@ -2,51 +2,71 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Asignaciones</title>
+  <title>Casos · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Asignaciones terapeuta-paciente</h1>
-<p><a class="boton" href="/insertar_asignacion">+ Nueva asignación</a></p>
+{% set activos = Asignaciones|selectattr(7, 'equalto', 'activa')|list %}
+{% set cerrados = Asignaciones|rejectattr(7, 'equalto', 'activa')|list %}
+<div class="encabezado">
+  <div>
+    <h1>Casos</h1>
+    <p class="subtitulo">{{ activos|length }} activos · {{ cerrados|length }} cerrados</p>
+  </div>
+  <div class="acciones">
+    <a class="boton" href="/insertar_asignacion">+ Abrir caso</a>
+  </div>
+</div>
 
+<h2>Activos</h2>
 <table>
   <tr>
-    <th>id</th>
-    <th>Código</th>
     <th>Paciente</th>
     <th>Terapeuta</th>
-    <th>Inicio</th>
-    <th>Fin</th>
-    <th>Motivo</th>
-    <th>Estado</th>
-    <th>Expediente</th>
-    <th>Finalizar</th>
+    <th>Desde</th>
+    <th>Motivo de consulta</th>
+    <th></th>
   </tr>
-  {% for asignacion in Asignaciones %}
+  {% for caso in activos %}
   <tr>
-    <td>{{ asignacion[0] }}</td>
-    <td>{{ asignacion[1] }}</td>
-    <td>{{ asignacion[2] }}</td>
-    <td>{{ asignacion[3] }}</td>
-    <td>{{ asignacion[4] }}</td>
-    <td>{{ asignacion[5] or '' }}</td>
-    <td>{{ asignacion[6] or '' }}</td>
-    <td>{{ asignacion[7] }}</td>
-    <td><a href="/expediente/{{ asignacion[8] }}">Ver</a></td>
+    <td><a href="/expediente/{{ caso[8] }}">{{ caso[2] }}</a> <span class="nota">{{ caso[1] }}</span></td>
+    <td>{{ caso[3] }}</td>
+    <td class="sin-salto">{{ caso[4].strftime('%d/%m/%Y') }}</td>
+    <td>{{ caso[6] or '' }}</td>
     <td>
-      {% if asignacion[7] == 'activa' %}
-      <form action="/finalizar_asignacion/{{ asignacion[0] }}" method="POST"
-            onsubmit="return confirm('Se cerrará el plan y se cancelarán las sesiones futuras. ¿Continuar?');">
-        <button type="submit">Finalizar</button>
+      <form action="/finalizar_asignacion/{{ caso[0] }}" method="POST" class="en-linea"
+            onsubmit="return confirm('Al cerrar el caso se cierra su plan terapéutico y se cancelan sus sesiones futuras. ¿Cerrar el caso?');">
+        <button type="submit" class="chico secundario">Cerrar caso</button>
       </form>
-      {% endif %}
     </td>
   </tr>
   {% endfor %}
 </table>
+
+<h2>Cerrados</h2>
+<table>
+  <tr>
+    <th>Paciente</th>
+    <th>Terapeuta</th>
+    <th>Periodo</th>
+    <th>Motivo de consulta</th>
+    <th>Estado</th>
+  </tr>
+  {% for caso in cerrados %}
+  <tr>
+    <td><a href="/expediente/{{ caso[8] }}">{{ caso[2] }}</a> <span class="nota">{{ caso[1] }}</span></td>
+    <td>{{ caso[3] }}</td>
+    <td class="sin-salto">{{ caso[4].strftime('%d/%m/%Y') }} - {% if caso[5] %}{{ caso[5].strftime('%d/%m/%Y') }}{% endif %}</td>
+    <td>{{ caso[6] or '' }}</td>
+    <td><span class="insignia {{ caso[7] }}">{{ ETQ.get(caso[7], caso[7]) }}</span></td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

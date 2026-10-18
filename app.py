@@ -1,5 +1,6 @@
 from flask import Flask, request, render_template, redirect, url_for
 import psycopg
+from datetime import date
 
 app = Flask(__name__)
 
@@ -19,13 +20,42 @@ def conectar():
   )
 
 
+# Texto que se muestra en pantalla para cada valor guardado en la base.
+# Se registra como global de Jinja para usarlo en todas las plantillas: {{ ETQ.get(valor, valor) }}
+ETQ = {
+  'activo': 'Activo', 'inactivo': 'Inactivo', 'alta': 'Alta',
+  'activa': 'Activo', 'suspendida': 'Suspendido', 'finalizada': 'Cerrado',
+  'vigente': 'Vigente', 'en_revision': 'En revisión', 'cerrado': 'Cerrado',
+  'pendiente': 'Pendiente', 'en_progreso': 'En progreso', 'logrado': 'Logrado', 'descartado': 'Descartado',
+  'cumplido': 'Cumplido', 'cancelado': 'Cancelado',
+  'programada': 'Programada', 'confirmada': 'Confirmada', 'en_curso': 'En curso',
+  'cerrada': 'Cerrada', 'cancelada': 'Cancelada', 'no_asistio': 'No asistió',
+  'presencial': 'Presencial', 'videollamada': 'Videollamada', 'telefonica': 'Telefónica',
+  'M': 'Masculino', 'F': 'Femenino', 'O': 'Otro', 'NO_ESPECIFICADO': 'No especificado'
+}
+DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+         'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+app.jinja_env.globals['ETQ'] = ETQ
+app.jinja_env.globals['DIAS'] = DIAS
+
+
 # =====================================================================
-# Página principal: aviso de uso y pendientes
+# Inicio: indicadores, proximas sesiones y pendientes
 # =====================================================================
 @app.route('/')
 def principal():
   conexion = conectar()
   cur = conexion.cursor()
+
+  cur.execute("CALL sp_resumeninicio(NULL)")
+  cur.execute("FETCH ALL FROM cursor_inicio")
+  Resumen = cur.fetchone()
+
+  cur.execute("CALL sp_proximassesiones(NULL)")
+  cur.execute("FETCH ALL FROM cursor_proximas")
+  Proximas = cur.fetchall()
 
   cur.execute("CALL sp_obtenerpendientes(NULL)")
   cur.execute("FETCH ALL FROM cursor_pendientes")
@@ -34,7 +64,11 @@ def principal():
   cur.close()
   conexion.close()
 
-  return render_template('index.html', Pendientes=Pendientes)
+  hoy = date.today()
+  Fecha = DIAS[hoy.weekday()] + ' ' + str(hoy.day) + ' de ' + MESES[hoy.month - 1] + ' de ' + str(hoy.year)
+
+  return render_template('index.html', Resumen=Resumen, Proximas=Proximas,
+                         Pendientes=Pendientes, Fecha=Fecha, Hoy=hoy)
 
 
 # =====================================================================
@@ -383,7 +417,7 @@ def planes():
   cur.close()
   conexion.close()
 
-  return render_template('planes.html', Planes=Planes)
+  return render_template('planes.html', Planes=Planes, Hoy=date.today())
 
 
 @app.route('/insertar_plan')
@@ -473,7 +507,7 @@ def sesiones():
   cur.close()
   conexion.close()
 
-  return render_template('sesiones.html', Sesiones=Sesiones)
+  return render_template('sesiones.html', Sesiones=Sesiones, Hoy=date.today())
 
 
 @app.route('/insertar_sesion')

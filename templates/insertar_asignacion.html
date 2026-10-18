@@ -2,15 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Nueva asignación</title>
+  <title>Abrir caso · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Asignar un paciente a un terapeuta</h1>
-<p>Solo aparecen los pacientes activos que no tienen una asignación activa.</p>
+<h1>Abrir caso</h1>
+<p class="subtitulo">Asigna un terapeuta a un paciente que todavía no tiene uno.</p>
 
 <form id="formAsignacion" action="/registra_asignacion" method="POST">
 <table class="tabla-form">
@@ -37,15 +37,16 @@
     </td>
   </tr>
   <tr>
-    <td><label for="motivo">Motivo</label></td>
+    <td><label for="motivo">Motivo de consulta</label></td>
     <td><input type="text" id="motivo" name="motivo" maxlength="200"></td>
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Asignar</button></td>
+    <td><button type="submit">Asignar</button> <a class="boton secundario" href="/asignaciones">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

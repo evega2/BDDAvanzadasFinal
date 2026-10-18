@@ -1,4 +1,4 @@
-# Proyecto Final - Seguimiento terapéutico (Parcial 2)
+# ALMA - Seguimiento terapéutico (Proyecto Final, Parcial 2)
 
 Aplicación Flask + PostgreSQL con el mismo estilo de App06: stored procedures con refcursor,
 `conectar()`, plantillas Jinja con `navbar.html` incluida y estilos en `static/css/estilo.css`.
@@ -12,21 +12,31 @@ ProyectoFinal/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          10 tablas con sus restricciones
 │   ├── 03_datos.sql           datos ficticios (generados)
-│   ├── 04_procedimientos.sql  3 funciones y 30 stored procedures
+│   ├── 04_procedimientos.sql  3 funciones y 32 stored procedures
+│   ├── 05_actualizacion_inicio.sql  solo para bases cargadas antes del rediseño
 │   └── generar_datos.py       vuelve a generar 03_datos.sql
-├── templates/                 15 plantillas (navbar.html se incluye en todas)
+├── templates/                 16 plantillas (navbar.html y footer.html se incluyen en todas)
 └── static/css/estilo.css
 ```
 
 ## Instalación en la VM
 
-1. Sube la carpeta `ProyectoFinal` a `~/Proyectos/` con Cyberduck.
+1. Sube `ProyectoFinal.tar.gz` con UPLOAD FILE del SSH-in-browser (queda en `~`) y extráelo
+   en `~/Proyectos`:
 
-2. Crea el rol y la base (una sola vez, como superusuario):
+   ```bash
+   mv ~/ProyectoFinal.tar.gz ~/Proyectos/
+   cd ~/Proyectos
+   tar -xzf ProyectoFinal.tar.gz
+   ls ProyectoFinal
+   ```
+
+2. Crea el rol y la base (una sola vez, como superusuario). Se usa `<` y no `-f` porque el
+   usuario postgres no puede leer archivos de tu home:
 
    ```bash
    cd ~/Proyectos/ProyectoFinal/sql
-   sudo -u postgres psql -f 01_crear_bd.sql
+   sudo -u postgres psql < 01_crear_bd.sql
    ```
 
 3. Crea las tablas, carga los datos y los procedimientos, en ese orden:
@@ -58,6 +68,19 @@ ProyectoFinal/
    ```
 
    y abre `http://<IP externa de la VM>:5000`.
+
+## Actualizar una instalación anterior (rediseño de la interfaz)
+
+Si la base ya estaba cargada, no hace falta recrearla. Sube el nuevo `ProyectoFinal.tar.gz`,
+extráelo encima del anterior y aplica solo el parche:
+
+```bash
+cd ~/Proyectos/ProyectoFinal/sql
+psql -U terapia_user -d terapia -f 05_actualizacion_inicio.sql
+```
+
+Después reinicia Flask (Ctrl+C y `flask run --host=0.0.0.0`): sin reiniciar, Flask sigue usando
+las plantillas viejas.
 
 ## Volver a empezar con la base limpia
 

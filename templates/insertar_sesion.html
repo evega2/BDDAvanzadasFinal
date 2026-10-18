@@ -2,15 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Programar sesión</title>
+  <title>Programar sesión · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Programar una sesión</h1>
-<p>El número de sesión lo calcula el procedimiento almacenado.</p>
+<h1>Programar sesión</h1>
 
 <form id="formSesion" action="/registra_sesion" method="POST">
 <table class="tabla-form">
@@ -49,10 +48,11 @@
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Programar</button></td>
+    <td><button type="submit">Programar</button> <a class="boton secundario" href="/sesiones">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

@@ -2,59 +2,61 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Pacientes</title>
+  <title>Pacientes · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Pacientes</h1>
-<p><a class="boton" href="/insertar">+ Registrar paciente</a></p>
+<div class="encabezado">
+  <div>
+    <h1>Pacientes</h1>
+    <p class="subtitulo">{{ Pacientes|length }} registrados</p>
+  </div>
+  <div class="acciones">
+    <a class="boton" href="/insertar">+ Registrar paciente</a>
+  </div>
+</div>
 
 <table>
   <tr>
-    <th>id</th>
+    <th>Paciente</th>
     <th>Código</th>
-    <th>Nombres</th>
-    <th>Apellidos</th>
-    <th>Nacimiento</th>
     <th>Edad</th>
     <th>Género</th>
     <th>Teléfono</th>
+    <th>Terapeuta</th>
     <th>Estado</th>
-    <th>Terapeuta actual</th>
-    <th>Expediente</th>
-    <th>Editar</th>
-    <th>Borrar</th>
+    <th></th>
   </tr>
   {% for paciente in Pacientes %}
   <tr>
-    <td>{{ paciente[0] }}</td>
-    <td class="sin-salto">{{ paciente[1] }}</td>
-    <td>{{ paciente[2] }}</td>
-    <td>{{ paciente[3] }}</td>
-    <td>{{ paciente[4] }}</td>
+    <td><a href="/expediente/{{ paciente[0] }}">{{ paciente[2] }} {{ paciente[3] }}</a></td>
+    <td class="sin-salto nota">{{ paciente[1] }}</td>
     <td>{{ paciente[5] }}</td>
-    <td>{{ paciente[6] or '' }}</td>
-    <td>{{ paciente[7] or '' }}</td>
-    <td>{{ paciente[8] }}</td>
-    <td>{{ paciente[9] or 'Sin asignar' }}</td>
-    <td><a href="/expediente/{{ paciente[0] }}">Ver</a></td>
-    <td><a href="/editar/{{ paciente[0] }}">Editar</a></td>
+    <td>{{ ETQ.get(paciente[6], '') if paciente[6] else '' }}</td>
+    <td class="sin-salto">{{ paciente[7] or '' }}</td>
     <td>
+      {% if paciente[9] %}{{ paciente[9] }}
+      {% elif paciente[8] == 'activo' %}<a href="/insertar_asignacion">Asignar</a>
+      {% endif %}
+    </td>
+    <td><span class="insignia {{ paciente[8] }}">{{ ETQ.get(paciente[8], paciente[8]) }}</span></td>
+    <td class="sin-salto">
+      <a href="/editar/{{ paciente[0] }}">Editar</a>
       {% if paciente[10] == 0 %}
-      <form action="/borrar/{{ paciente[0] }}" method="POST"
-            onsubmit="return confirm('¿Seguro que quieres borrar este paciente?');">
-        <button type="submit">Borrar</button>
+      <form action="/borrar/{{ paciente[0] }}" method="POST" class="en-linea"
+            onsubmit="return confirm('Se borrará el registro de este paciente. ¿Continuar?');">
+        <button type="submit" class="enlace peligro">Borrar</button>
       </form>
-      {% else %}
-      <span class="nota sin-salto">Con historial</span>
       {% endif %}
     </td>
   </tr>
   {% endfor %}
 </table>
+
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

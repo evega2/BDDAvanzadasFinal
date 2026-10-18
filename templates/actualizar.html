@@ -2,14 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Actualizar paciente</title>
+  <title>Editar paciente · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Actualizar paciente {{ Paciente[11] }}</h1>
+<p class="migas"><a href="/pacientes">Pacientes</a> / {{ Paciente[11] }}</p>
+<h1>Editar datos de {{ Paciente[1] }} {{ Paciente[2] }}</h1>
 
 <form id="formPaciente" action="{{ url_for('actualizar') }}" method="POST">
 <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
@@ -70,13 +71,11 @@
   </tr>
   <tr>
     <td></td>
-    <td>
-      <button type="reset">Limpiar</button>
-      <button type="submit">Guardar</button>
-    </td>
+    <td><button type="submit">Guardar</button> <a class="boton secundario" href="/expediente/{{ Paciente[0] }}">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

@@ -2,15 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Registrar paciente</title>
+  <title>Registrar paciente · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Registrar un paciente</h1>
-<p>El código del paciente (PAC-AAAA-NNNNNN) lo genera la base de datos.</p>
+<h1>Registrar paciente</h1>
+<p class="subtitulo">Al guardar se le asigna un código de paciente.</p>
 
 <form id="formPaciente" action="/registra" method="POST">
 <table class="tabla-form">
@@ -69,15 +69,12 @@
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Registrar</button></td>
+    <td><button type="submit">Registrar</button> <a class="boton secundario" href="/pacientes">Cancelar</a></td>
   </tr>
 </table>
 </form>
 
-<div class="aviso">
-  Esta plataforma no sustituye la atención profesional ni responde emergencias.
-  En riesgo inmediato llame al 911 o a la Línea de la Vida (800 911 2000).
-</div>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

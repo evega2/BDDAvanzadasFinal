@@ -1,25 +1,4 @@
--- =====================================================================
--- 04_procedimientos.sql
--- Funciones y stored procedures del proyecto.
---     psql -U terapia_user -d terapia -f 04_procedimientos.sql
---
--- Patrón de clase (Parcial 2):
---   * Los SP que regresan filas tienen un parámetro OUT de tipo REFCURSOR.
---     Dentro del SP se le asigna el nombre del cursor y se abre con OPEN.
---   * Desde psql se prueban dentro de BEGIN ... COMMIT:
---         BEGIN;
---         CALL sp_obtenerpacientes(NULL);
---         FETCH ALL FROM cursor_pacientes;
---         COMMIT;
---   * Los SP que modifican datos solo tienen parámetros IN.
--- =====================================================================
 
-
--- =====================================================================
--- FUNCIONES (cálculos que se usan en varios SP)
--- =====================================================================
-
--- Edad a partir de la fecha de nacimiento (no se guarda, se calcula)
 CREATE OR REPLACE FUNCTION fn_edad(p_fecha DATE)
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -29,10 +8,6 @@ BEGIN
 END;
 $$;
 
--- Porcentaje de avance de un objetivo:
---   (actual - inicial) / (meta - inicial) * 100, acotado entre 0 y 100
--- Funciona igual si la meta es subir (30 -> 80) o bajar (18 -> 8):
---   si baja, numerador y denominador son negativos y el cociente queda positivo.
 CREATE OR REPLACE FUNCTION fn_porcentaje_avance(
     p_inicial NUMERIC,
     p_meta    NUMERIC,
@@ -60,10 +35,6 @@ BEGIN
 END;
 $$;
 
--- Adherencia del paciente:
---   sesiones asistidas / sesiones programadas * 100
---   programadas = sesiones con fecha ya pasada que no se cancelaron
---   asistidas   = sesiones cerradas
 CREATE OR REPLACE FUNCTION fn_adherencia(p_id_paciente BIGINT)
 RETURNS NUMERIC
 LANGUAGE plpgsql
@@ -93,12 +64,6 @@ BEGIN
 END;
 $$;
 
-
--- =====================================================================
--- PACIENTES
--- =====================================================================
-
--- Lista de pacientes con su terapeuta actual (si tiene asignación activa)
 CREATE PROCEDURE sp_obtenerpacientes(
    OUT p_pacientes REFCURSOR
 )
@@ -121,7 +86,6 @@ BEGIN
 END;
 $$;
 
--- Un solo paciente por id (para el formulario de edición)
 CREATE PROCEDURE sp_obtenerpaciente(
     IN p_id_paciente BIGINT,
     OUT p_paciente REFCURSOR
@@ -142,8 +106,6 @@ BEGIN
 END;
 $$;
 
--- Registra al paciente y su consentimiento en la misma operación.
--- RETURNING ... INTO guarda el id que la base acaba de generar.
 CREATE PROCEDURE sp_insertapaciente(
    IN p_nombres VARCHAR(100),
    IN p_apellidos VARCHAR(100),
@@ -203,8 +165,6 @@ AS $$
   END;
 $$;
 
--- Regla de negocio: un paciente con historial de asignaciones no se borra
--- (su expediente tiene sesiones y planes). Solo se borran registros sin historial.
 CREATE PROCEDURE sp_borrapaciente(
   IN p_id_paciente BIGINT
 )
@@ -219,7 +179,6 @@ BEGIN
 END;
 $$;
 
--- Resumen longitudinal del paciente para el expediente
 CREATE PROCEDURE sp_resumenpaciente(
     IN p_id_paciente BIGINT,
     OUT p_resumen REFCURSOR
@@ -253,7 +212,6 @@ BEGIN
 END;
 $$;
 
--- Historial de sesiones de un paciente (todas sus asignaciones)
 CREATE PROCEDURE sp_sesionespaciente(
     IN p_id_paciente BIGINT,
     OUT p_sesiones REFCURSOR
@@ -275,7 +233,6 @@ BEGIN
 END;
 $$;
 
--- Objetivos del plan vigente del paciente, con su porcentaje de avance
 CREATE PROCEDURE sp_objetivospaciente(
     IN p_id_paciente BIGINT,
     OUT p_objetivos REFCURSOR
@@ -300,12 +257,6 @@ BEGIN
 END;
 $$;
 
-
--- =====================================================================
--- TERAPEUTAS
--- =====================================================================
-
--- Terapeutas con el nombre de su área y cuántos pacientes activos tienen
 CREATE PROCEDURE sp_obtenerterapeutas(
    OUT p_terapeutas REFCURSOR
 )
@@ -327,7 +278,6 @@ BEGIN
 END;
 $$;
 
--- Catálogo de áreas para el <select> del formulario
 CREATE PROCEDURE sp_obtenerareas(
    OUT p_areas REFCURSOR
 )
@@ -359,11 +309,6 @@ AS $$
  END;
 $$;
 
-
--- =====================================================================
--- ASIGNACIONES
--- =====================================================================
-
 CREATE PROCEDURE sp_obtenerasignaciones(
    OUT p_asignaciones REFCURSOR
 )
@@ -386,7 +331,6 @@ BEGIN
 END;
 $$;
 
--- Pacientes activos que no tienen asignación activa (para el formulario)
 CREATE PROCEDURE sp_pacientessinasignacion(
    OUT p_pacientes REFCURSOR
 )
@@ -406,7 +350,6 @@ BEGIN
 END;
 $$;
 
--- Terapeutas activos (para el formulario)
 CREATE PROCEDURE sp_terapeutasactivos(
    OUT p_terapeutas REFCURSOR
 )
@@ -437,10 +380,6 @@ AS $$
  END;
 $$;
 
--- Al finalizar una asignación:
---   1. la asignación pasa a 'finalizada' con fecha de fin de hoy
---   2. su plan vigente se cierra
---   3. sus sesiones futuras se cancelan
 CREATE PROCEDURE sp_finalizaasignacion(
    IN p_id_asignacion BIGINT
 )
@@ -466,7 +405,6 @@ AS $$
  END;
 $$;
 
--- Asignaciones activas (para el formulario de sesiones)
 CREATE PROCEDURE sp_asignacionesactivas(
    OUT p_asignaciones REFCURSOR
 )
@@ -486,11 +424,6 @@ BEGIN
       ORDER BY p.codigo_paciente;
 END;
 $$;
-
-
--- =====================================================================
--- PLANES TERAPÉUTICOS Y OBJETIVOS
--- =====================================================================
 
 CREATE PROCEDURE sp_obtenerplanes(
    OUT p_planes REFCURSOR
@@ -517,7 +450,6 @@ BEGIN
 END;
 $$;
 
--- Asignaciones activas que todavía no tienen plan vigente
 CREATE PROCEDURE sp_asignacionessinplan(
    OUT p_asignaciones REFCURSOR
 )
@@ -554,7 +486,6 @@ AS $$
  END;
 $$;
 
--- Planes vigentes (para el formulario de objetivos)
 CREATE PROCEDURE sp_planesvigentes(
    OUT p_planes REFCURSOR
 )
@@ -591,10 +522,6 @@ AS $$
  END;
 $$;
 
--- Registra una nueva medición del objetivo:
---   1. guarda la medición en el historial (avances_objetivo)
---   2. actualiza el valor actual
---   3. cambia el estado según el porcentaje: 100 % = logrado
 CREATE PROCEDURE sp_actualizaobjetivo(
    IN p_id_objetivo BIGINT,
    IN p_valor NUMERIC(8,2)
@@ -628,12 +555,6 @@ BEGIN
 END;
 $$;
 
-
--- =====================================================================
--- SESIONES
--- =====================================================================
-
--- Agenda: sesiones de los últimos 14 días y las que vienen
 CREATE PROCEDURE sp_obtenersesiones(
    OUT p_sesiones REFCURSOR
 )
@@ -648,7 +569,9 @@ BEGIN
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
              s.numero_sesion, s.modalidad,
-             s.estado, p.id_paciente
+             s.estado, p.id_paciente,
+             s.fecha_hora::DATE,
+             s.fecha_hora >= CURRENT_DATE
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
@@ -658,7 +581,59 @@ BEGIN
 END;
 $$;
 
--- El número de sesión se calcula: última sesión de la asignación + 1
+CREATE PROCEDURE sp_proximassesiones(
+   OUT p_sesiones REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_sesiones := 'cursor_proximas';
+
+    OPEN p_sesiones FOR
+      SELECT s.id_sesion, s.fecha_hora,
+             p.codigo_paciente,
+             p.nombres || ' ' || p.apellidos,
+             t.nombres || ' ' || t.apellidos,
+             s.modalidad, s.estado,
+             p.id_paciente
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+      JOIN pacientes p    ON p.id_paciente = a.id_paciente
+      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      WHERE s.fecha_hora >= CURRENT_DATE
+        AND s.fecha_hora < CURRENT_DATE + 7
+        AND s.estado IN ('programada', 'confirmada', 'en_curso')
+      ORDER BY s.fecha_hora;
+END;
+$$;
+
+CREATE PROCEDURE sp_resumeninicio(
+   OUT p_resumen REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_resumen := 'cursor_inicio';
+
+    OPEN p_resumen FOR
+      SELECT
+        (SELECT COUNT(*) FROM pacientes WHERE estado = 'activo'),
+        (SELECT COUNT(*) FROM asignaciones WHERE estado = 'activa'),
+        (SELECT COUNT(*) FROM sesiones
+          WHERE fecha_hora::DATE = CURRENT_DATE
+            AND estado IN ('programada', 'confirmada', 'en_curso')),
+        (SELECT COUNT(*) FROM sesiones
+          WHERE fecha_hora >= CURRENT_DATE AND fecha_hora < CURRENT_DATE + 7
+            AND estado IN ('programada', 'confirmada', 'en_curso')),
+        (SELECT ROUND(AVG(fn_adherencia(id_paciente)), 1) FROM asignaciones
+          WHERE estado = 'activa'),
+        (SELECT COUNT(*) FROM pacientes p
+          WHERE p.estado = 'activo'
+            AND NOT EXISTS (SELECT 1 FROM asignaciones a
+                             WHERE a.id_paciente = p.id_paciente AND a.estado = 'activa'));
+END;
+$$;
+
 CREATE PROCEDURE sp_insertasesion(
    IN p_id_asignacion BIGINT,
    IN p_fecha_hora TIMESTAMP,
@@ -679,7 +654,6 @@ BEGIN
 END;
 $$;
 
--- Regla de negocio: una sesión cerrada queda bloqueada
 CREATE PROCEDURE sp_actualizaestadosesion(
    IN p_id_sesion BIGINT,
    IN p_estado VARCHAR(20)
@@ -699,12 +673,6 @@ BEGIN
 END;
 $$;
 
-
--- =====================================================================
--- ACUERDOS DE SESIÓN
--- =====================================================================
-
--- Acuerdos de todas las sesiones del paciente, primero los pendientes
 CREATE PROCEDURE sp_acuerdospaciente(
     IN p_id_paciente BIGINT,
     OUT p_acuerdos REFCURSOR
@@ -752,11 +720,6 @@ AS $$
  END;
 $$;
 
-
--- =====================================================================
--- DETECCIÓN DE PENDIENTES (página principal)
--- Cada SELECT detecta un tipo de pendiente; UNION ALL los junta.
--- =====================================================================
 CREATE PROCEDURE sp_obtenerpendientes(
    OUT p_pendientes REFCURSOR
 )
@@ -766,11 +729,11 @@ BEGIN
     p_pendientes := 'cursor_pendientes';
 
     OPEN p_pendientes FOR
-      -- 1. Sesiones cuya fecha ya pasó y nadie cerró
       SELECT 'Sesión sin cerrar' AS tipo, p.codigo_paciente,
              t.nombres || ' ' || t.apellidos AS terapeuta,
-             'Sesión ' || s.numero_sesion || ' en estado ' || s.estado AS detalle,
-             s.fecha_hora::DATE AS fecha, p.id_paciente
+             'Sesión ' || s.numero_sesion || ' (' || s.estado || ')' AS detalle,
+             s.fecha_hora::DATE AS fecha, p.id_paciente,
+             p.nombres || ' ' || p.apellidos AS paciente
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
@@ -781,29 +744,29 @@ BEGIN
 
       UNION ALL
 
-      -- 2. Pacientes con asignación activa sin sesión cerrada en 30 días
       SELECT 'Sin sesión reciente', p.codigo_paciente,
              t.nombres || ' ' || t.apellidos,
              COALESCE('Última sesión cerrada hace ' ||
                       (CURRENT_DATE - MAX(s.fecha_hora)::DATE) || ' días',
                       'Ninguna sesión cerrada'),
-             MAX(s.fecha_hora)::DATE, p.id_paciente
+             MAX(s.fecha_hora)::DATE, p.id_paciente,
+             p.nombres || ' ' || p.apellidos
       FROM asignaciones a
       JOIN pacientes p     ON p.id_paciente = a.id_paciente
       JOIN terapeutas t    ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN sesiones s ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
       WHERE a.estado = 'activa'
         AND a.fecha_inicio < CURRENT_DATE - 30
-      GROUP BY p.codigo_paciente, t.nombres, t.apellidos, p.id_paciente
+      GROUP BY p.codigo_paciente, t.nombres, t.apellidos, p.id_paciente, p.nombres, p.apellidos
       HAVING MAX(s.fecha_hora) IS NULL OR MAX(s.fecha_hora) < CURRENT_DATE - 30
 
       UNION ALL
 
-      -- 3. Planes vigentes con la fecha de revisión vencida
       SELECT 'Plan sin revisar', p.codigo_paciente,
              t.nombres || ' ' || t.apellidos,
              'Revisión programada para ' || to_char(pl.fecha_revision, 'DD/MM/YYYY'),
-             pl.fecha_revision, p.id_paciente
+             pl.fecha_revision, p.id_paciente,
+             p.nombres || ' ' || p.apellidos
       FROM planes_terapeuticos pl
       JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
@@ -813,11 +776,11 @@ BEGIN
 
       UNION ALL
 
-      -- 4. Asignaciones activas de más de 14 días sin plan vigente
       SELECT 'Sin plan terapéutico', p.codigo_paciente,
              t.nombres || ' ' || t.apellidos,
              'Asignado desde ' || to_char(a.fecha_inicio, 'DD/MM/YYYY'),
-             a.fecha_inicio, p.id_paciente
+             a.fecha_inicio, p.id_paciente,
+             p.nombres || ' ' || p.apellidos
       FROM asignaciones a
       JOIN pacientes p  ON p.id_paciente = a.id_paciente
       JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
@@ -828,11 +791,11 @@ BEGIN
 
       UNION ALL
 
-      -- 5. Acuerdos pendientes con la fecha límite vencida
       SELECT 'Acuerdo vencido', p.codigo_paciente,
              t.nombres || ' ' || t.apellidos,
              ac.descripcion,
-             ac.fecha_limite, p.id_paciente
+             ac.fecha_limite, p.id_paciente,
+             p.nombres || ' ' || p.apellidos
       FROM acuerdos ac
       JOIN sesiones s     ON s.id_sesion = ac.id_sesion
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
@@ -844,12 +807,12 @@ BEGIN
 
       UNION ALL
 
-      -- 6. Objetivos vencidos sin lograr
       SELECT 'Objetivo vencido', p.codigo_paciente,
              t.nombres || ' ' || t.apellidos,
              o.descripcion || ' (' ||
                fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual) || ' %)',
-             o.fecha_objetivo, p.id_paciente
+             o.fecha_objetivo, p.id_paciente,
+             p.nombres || ' ' || p.apellidos
       FROM objetivos o
       JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
       JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion

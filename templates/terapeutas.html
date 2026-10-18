@@ -2,42 +2,45 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Terapeutas</title>
+  <title>Terapeutas · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Terapeutas</h1>
-<p><a class="boton" href="/insertar_terapeuta">+ Registrar terapeuta</a></p>
+<div class="encabezado">
+  <div>
+    <h1>Terapeutas</h1>
+    <p class="subtitulo">{{ Terapeutas|length }} registrados</p>
+  </div>
+  <div class="acciones">
+    <a class="boton" href="/insertar_terapeuta">+ Registrar terapeuta</a>
+  </div>
+</div>
 
 <table>
   <tr>
-    <th>id</th>
-    <th>Nombres</th>
-    <th>Apellidos</th>
-    <th>Cédula</th>
-    <th>Email</th>
-    <th>Teléfono</th>
+    <th>Terapeuta</th>
     <th>Área</th>
+    <th>Cédula</th>
+    <th>Contacto</th>
+    <th>Casos activos</th>
     <th>Estado</th>
-    <th>Pacientes activos</th>
   </tr>
   {% for terapeuta in Terapeutas %}
   <tr>
-    <td>{{ terapeuta[0] }}</td>
-    <td>{{ terapeuta[1] }}</td>
-    <td>{{ terapeuta[2] }}</td>
-    <td>{{ terapeuta[3] }}</td>
-    <td>{{ terapeuta[4] or '' }}</td>
-    <td>{{ terapeuta[5] or '' }}</td>
+    <td>{{ terapeuta[1] }} {{ terapeuta[2] }}</td>
     <td>{{ terapeuta[6] }}</td>
-    <td>{{ terapeuta[7] }}</td>
+    <td class="sin-salto nota">{{ terapeuta[3] }}</td>
+    <td>{{ terapeuta[4] or '' }}<br><span class="nota">{{ terapeuta[5] or '' }}</span></td>
     <td>{{ terapeuta[8] }}</td>
+    <td><span class="insignia {{ terapeuta[7] }}">{{ ETQ.get(terapeuta[7], terapeuta[7]) }}</span></td>
   </tr>
   {% endfor %}
 </table>
+
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

@@ -2,49 +2,52 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Planes terapéuticos</title>
+  <title>Planes · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Planes terapéuticos</h1>
-<p>
-  <a class="boton" href="/insertar_plan">+ Nuevo plan</a>
-  <a class="boton" href="/insertar_objetivo">+ Nuevo objetivo</a>
-</p>
+{% set vigentes = Planes|selectattr(8, 'equalto', 'vigente')|list %}
+<div class="encabezado">
+  <div>
+    <h1>Planes terapéuticos</h1>
+    <p class="subtitulo">{{ vigentes|length }} vigentes</p>
+  </div>
+  <div class="acciones">
+    <a class="boton" href="/insertar_plan">+ Nuevo plan</a>
+    <a class="boton secundario" href="/insertar_objetivo">+ Agregar objetivo</a>
+  </div>
+</div>
 
 <table>
   <tr>
-    <th>id</th>
-    <th>Código</th>
     <th>Paciente</th>
     <th>Terapeuta</th>
     <th>Objetivo general</th>
     <th>Enfoque</th>
-    <th>Inicio</th>
     <th>Revisión</th>
-    <th>Estado</th>
     <th>Objetivos</th>
-    <th>Expediente</th>
+    <th>Estado</th>
   </tr>
   {% for plan in Planes %}
   <tr>
-    <td>{{ plan[0] }}</td>
-    <td>{{ plan[1] }}</td>
-    <td>{{ plan[2] }}</td>
+    <td><a href="/expediente/{{ plan[10] }}">{{ plan[2] }}</a> <span class="nota">{{ plan[1] }}</span></td>
     <td>{{ plan[3] }}</td>
     <td>{{ plan[4] }}</td>
     <td>{{ plan[5] or '' }}</td>
-    <td>{{ plan[6] }}</td>
-    <td>{{ plan[7] }}</td>
-    <td>{{ plan[8] }}</td>
+    <td class="sin-salto">
+      {{ plan[7].strftime('%d/%m/%Y') }}
+      {% if plan[8] == 'vigente' and plan[7] < Hoy %}<span class="insignia vencido">Vencida</span>{% endif %}
+    </td>
     <td>{{ plan[9] }}</td>
-    <td><a href="/expediente/{{ plan[10] }}">Ver</a></td>
+    <td><span class="insignia {{ plan[8] }}">{{ ETQ.get(plan[8], plan[8]) }}</span></td>
   </tr>
   {% endfor %}
 </table>
+
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

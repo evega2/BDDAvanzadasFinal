@@ -1,15 +1,4 @@
--- =====================================================================
--- 02_tablas.sql
--- Tablas del proyecto (versión Parcial 2: solo PostgreSQL), 10 tablas.
---     psql -U terapia_user -d terapia -f 02_tablas.sql
---
--- Orden de creación: primero las tablas que no dependen de nadie
--- (catálogos), después las que tienen llaves foráneas hacia ellas.
--- =====================================================================
 
--- ---------------------------------------------------------------------
--- Catálogo de áreas de atención (equivale a "especialidades" de clinica)
--- ---------------------------------------------------------------------
 CREATE TABLE areas (
   id_area      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   nombre       VARCHAR(100) NOT NULL,
@@ -17,9 +6,6 @@ CREATE TABLE areas (
   CONSTRAINT uq_areas_nombre UNIQUE (nombre)
 );
 
--- ---------------------------------------------------------------------
--- Terapeutas
--- ---------------------------------------------------------------------
 CREATE TABLE terapeutas (
   id_terapeuta        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   nombres             VARCHAR(100) NOT NULL,
@@ -36,12 +22,6 @@ CREATE TABLE terapeutas (
   CONSTRAINT fk_terapeutas_area FOREIGN KEY (id_area) REFERENCES areas (id_area)
 );
 
--- ---------------------------------------------------------------------
--- Pacientes
--- codigo_paciente es el identificador que no revela datos personales
--- (PAC-2026-000001). Lo genera el DEFAULT con una secuencia, así nunca
--- se repite aunque dos registros lleguen al mismo tiempo.
--- ---------------------------------------------------------------------
 CREATE SEQUENCE seq_codigo_paciente;
 
 CREATE TABLE pacientes (
@@ -66,10 +46,6 @@ CREATE TABLE pacientes (
   CONSTRAINT chk_pacientes_fecha  CHECK (fecha_nacimiento <= CURRENT_DATE)
 );
 
--- ---------------------------------------------------------------------
--- Consentimientos (uno o más por paciente: versiones del aviso)
--- ON DELETE CASCADE: el consentimiento no tiene sentido sin su paciente
--- ---------------------------------------------------------------------
 CREATE TABLE consentimientos (
   id_consentimiento       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_paciente             BIGINT      NOT NULL,
@@ -82,9 +58,6 @@ CREATE TABLE consentimientos (
              REFERENCES pacientes (id_paciente) ON DELETE CASCADE
 );
 
--- ---------------------------------------------------------------------
--- Asignaciones terapeuta-paciente (llave del control de acceso)
--- ---------------------------------------------------------------------
 CREATE TABLE asignaciones (
   id_asignacion  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_paciente    BIGINT       NOT NULL,
@@ -99,12 +72,8 @@ CREATE TABLE asignaciones (
   CONSTRAINT fk_asignaciones_terapeuta FOREIGN KEY (id_terapeuta) REFERENCES terapeutas (id_terapeuta)
 );
 
--- Un paciente solo puede tener UNA asignación activa (índice único parcial)
 CREATE UNIQUE INDEX uq_asignacion_activa ON asignaciones (id_paciente) WHERE estado = 'activa';
 
--- ---------------------------------------------------------------------
--- Planes terapéuticos
--- ---------------------------------------------------------------------
 CREATE TABLE planes_terapeuticos (
   id_plan           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_asignacion     BIGINT      NOT NULL,
@@ -118,12 +87,8 @@ CREATE TABLE planes_terapeuticos (
   CONSTRAINT fk_planes_asignacion FOREIGN KEY (id_asignacion) REFERENCES asignaciones (id_asignacion)
 );
 
--- Un solo plan vigente por asignación
 CREATE UNIQUE INDEX uq_plan_vigente ON planes_terapeuticos (id_asignacion) WHERE estado = 'vigente';
 
--- ---------------------------------------------------------------------
--- Objetivos del plan (medibles)
--- ---------------------------------------------------------------------
 CREATE TABLE objetivos (
   id_objetivo          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_plan              BIGINT        NOT NULL,
@@ -140,9 +105,6 @@ CREATE TABLE objetivos (
   CONSTRAINT fk_objetivos_plan FOREIGN KEY (id_plan) REFERENCES planes_terapeuticos (id_plan)
 );
 
--- ---------------------------------------------------------------------
--- Historial de avances de cada objetivo (seguimiento longitudinal)
--- ---------------------------------------------------------------------
 CREATE TABLE avances_objetivo (
   id_avance        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_objetivo      BIGINT       NOT NULL,
@@ -151,9 +113,6 @@ CREATE TABLE avances_objetivo (
   CONSTRAINT fk_avances_objetivo FOREIGN KEY (id_objetivo) REFERENCES objetivos (id_objetivo)
 );
 
--- ---------------------------------------------------------------------
--- Sesiones (cita + sesión: el estado indica en qué punto va)
--- ---------------------------------------------------------------------
 CREATE TABLE sesiones (
   id_sesion      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_asignacion  BIGINT       NOT NULL,
@@ -171,10 +130,6 @@ CREATE TABLE sesiones (
   CONSTRAINT fk_sesiones_asignacion FOREIGN KEY (id_asignacion) REFERENCES asignaciones (id_asignacion)
 );
 
--- ---------------------------------------------------------------------
--- Acuerdos o tareas que se establecen en una sesión
--- (relacional para poder detectar los pendientes y vencidos)
--- ---------------------------------------------------------------------
 CREATE TABLE acuerdos (
   id_acuerdo      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_sesion       BIGINT       NOT NULL,

@@ -2,15 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Nuevo objetivo</title>
+  <title>Agregar objetivo · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
 {% include 'navbar.html' %}
 
 <div class="contenido">
-<h1>Agregar un objetivo a un plan</h1>
-<p>Si la meta es reducir un indicador, pon una meta menor que el valor inicial.</p>
+<h1>Agregar objetivo</h1>
 
 <form id="formObjetivo" action="/registra_objetivo" method="POST">
 <table class="tabla-form">
@@ -39,7 +38,8 @@
   </tr>
   <tr>
     <td><label for="valor_meta">Meta</label></td>
-    <td><input type="number" id="valor_meta" name="valor_meta" step="0.1" required></td>
+    <td><input type="number" id="valor_meta" name="valor_meta" step="0.1" required>
+        <p class="ayuda">Si el objetivo es reducir algo (ansiedad, episodios), la meta es menor que el valor inicial.</p></td>
   </tr>
   <tr>
     <td><label for="fecha_objetivo">Fecha objetivo</label></td>
@@ -47,10 +47,11 @@
   </tr>
   <tr>
     <td></td>
-    <td><button type="submit">Agregar objetivo</button></td>
+    <td><button type="submit">Agregar objetivo</button> <a class="boton secundario" href="/planes">Cancelar</a></td>
   </tr>
 </table>
 </form>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

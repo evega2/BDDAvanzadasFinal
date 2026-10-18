@@ -1,6 +1,6 @@
 # Requerimientos del Proyecto — EQUIPO 08
 
-> Este documento compila de forma literal las instrucciones del proyecto. El texto no ha sido modificado; únicamente se organizó en secciones y listas de verificación (`- [ ]`) para facilitar el seguimiento.
+> Este documento compila de forma literal las instrucciones del proyecto. Únicamente se organizó en secciones y listas de verificación (`- [ ]`) para facilitar el seguimiento.
 
 ## Índice
 

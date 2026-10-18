@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Nuevo objetivo</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Agregar un objetivo a un plan</h1>
+<p>Si la meta es reducir un indicador, pon una meta menor que el valor inicial.</p>
+
+<form id="formObjetivo" action="/registra_objetivo" method="POST">
+<table class="tabla-form">
+  <tr>
+    <td><label for="id_plan">Plan vigente</label></td>
+    <td>
+      <select id="id_plan" name="id_plan" required>
+        <option value="">-- Seleccione --</option>
+        {% for plan in Planes %}
+        <option value="{{ plan[0] }}">{{ plan[1] }} - {{ plan[2] }}: {{ plan[3] }}</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="descripcion">Descripción</label></td>
+    <td><input type="text" id="descripcion" name="descripcion" maxlength="300" required></td>
+  </tr>
+  <tr>
+    <td><label for="indicador">Indicador</label></td>
+    <td><input type="text" id="indicador" name="indicador" maxlength="150" placeholder="Ej. Horas de sueño por noche" required></td>
+  </tr>
+  <tr>
+    <td><label for="valor_inicial">Valor inicial</label></td>
+    <td><input type="number" id="valor_inicial" name="valor_inicial" step="0.1" required></td>
+  </tr>
+  <tr>
+    <td><label for="valor_meta">Meta</label></td>
+    <td><input type="number" id="valor_meta" name="valor_meta" step="0.1" required></td>
+  </tr>
+  <tr>
+    <td><label for="fecha_objetivo">Fecha objetivo</label></td>
+    <td><input type="date" id="fecha_objetivo" name="fecha_objetivo"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Agregar objetivo</button></td>
+  </tr>
+</table>
+</form>
+</div>
+</body>
+</html>

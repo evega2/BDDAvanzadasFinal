@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Registrar paciente</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Registrar un paciente</h1>
+<p>El código del paciente (PAC-AAAA-NNNNNN) lo genera la base de datos.</p>
+
+<form id="formPaciente" action="/registra" method="POST">
+<table class="tabla-form">
+  <tr>
+    <td><label for="nombres">Nombres</label></td>
+    <td><input type="text" id="nombres" name="nombres" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="apellidos">Apellidos</label></td>
+    <td><input type="text" id="apellidos" name="apellidos" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="fecha_nacimiento">Fecha de nacimiento</label></td>
+    <td><input type="date" id="fecha_nacimiento" name="fecha_nacimiento" required></td>
+  </tr>
+  <tr>
+    <td><label for="genero">Género</label></td>
+    <td>
+      <select id="genero" name="genero">
+        <option value="">-- Seleccione --</option>
+        <option value="M">Masculino</option>
+        <option value="F">Femenino</option>
+        <option value="O">Otro</option>
+        <option value="NO_ESPECIFICADO">No especificado</option>
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="email">Email</label></td>
+    <td><input type="email" id="email" name="email" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono">Teléfono</label></td>
+    <td><input type="tel" id="telefono" name="telefono" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td><label for="direccion">Dirección</label></td>
+    <td><textarea id="direccion" name="direccion" rows="3"></textarea></td>
+  </tr>
+  <tr>
+    <td><label for="contacto_emergencia">Contacto de emergencia</label></td>
+    <td><input type="text" id="contacto_emergencia" name="contacto_emergencia" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono_emergencia">Teléfono de emergencia</label></td>
+    <td><input type="tel" id="telefono_emergencia" name="telefono_emergencia" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td>Consentimiento</td>
+    <td>
+      <label><input type="checkbox" name="acepta_tratamiento" required>
+        Acepto el aviso de uso y el tratamiento de mis datos (obligatorio)</label><br>
+      <label><input type="checkbox" name="acepta_anonimo">
+        Acepto que mis datos se usen en reportes anonimizados</label>
+    </td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Registrar</button></td>
+  </tr>
+</table>
+</form>
+
+<div class="aviso">
+  Esta plataforma no sustituye la atención profesional ni responde emergencias.
+  En riesgo inmediato llame al 911 o a la Línea de la Vida (800 911 2000).
+</div>
+</div>
+</body>
+</html>

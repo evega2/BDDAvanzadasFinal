@@ -1,0 +1,80 @@
+# Proyecto Final - Seguimiento terapéutico (Parcial 2)
+
+Aplicación Flask + PostgreSQL con el mismo estilo de App06: stored procedures con refcursor,
+`conectar()`, plantillas Jinja con `navbar.html` incluida y estilos en `static/css/estilo.css`.
+
+## Estructura
+
+```
+ProyectoFinal/
+├── app.py                     rutas de Flask
+├── sql/
+│   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
+│   ├── 02_tablas.sql          10 tablas con sus restricciones
+│   ├── 03_datos.sql           datos ficticios (generados)
+│   ├── 04_procedimientos.sql  3 funciones y 30 stored procedures
+│   └── generar_datos.py       vuelve a generar 03_datos.sql
+├── templates/                 15 plantillas (navbar.html se incluye en todas)
+└── static/css/estilo.css
+```
+
+## Instalación en la VM
+
+1. Sube la carpeta `ProyectoFinal` a `~/Proyectos/` con Cyberduck.
+
+2. Crea el rol y la base (una sola vez, como superusuario):
+
+   ```bash
+   cd ~/Proyectos/ProyectoFinal/sql
+   sudo -u postgres psql -f 01_crear_bd.sql
+   ```
+
+3. Crea las tablas, carga los datos y los procedimientos, en ese orden:
+
+   ```bash
+   psql -U terapia_user -d terapia -f 02_tablas.sql
+   psql -U terapia_user -d terapia -f 03_datos.sql
+   psql -U terapia_user -d terapia -f 04_procedimientos.sql
+   ```
+
+   La contraseña es `terapia2026` (está en `01_crear_bd.sql` y en `app.py`; si la cambias,
+   cámbiala en los dos). Si `psql` dice `Peer authentication failed`, agrega `-h localhost`.
+
+4. Prueba un procedimiento en psql:
+
+   ```sql
+   BEGIN;
+   CALL sp_obtenerpendientes(NULL);
+   FETCH ALL FROM cursor_pendientes;
+   COMMIT;
+   ```
+
+5. Arranca la aplicación:
+
+   ```bash
+   cd ~/Proyectos/ProyectoFinal
+   export FLASK_APP=app.py
+   flask run --host=0.0.0.0
+   ```
+
+   y abre `http://<IP externa de la VM>:5000`.
+
+## Volver a empezar con la base limpia
+
+`03_datos.sql` no trae los id: los asigna `IDENTITY`, así que solo funciona en una base vacía.
+
+```bash
+sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"
+```
+
+y repite los pasos 2 y 3. Para otros datos, cambia `random.seed(2026)` en
+`generar_datos.py` y corre `python3 generar_datos.py` dentro de `sql/`.
+
+## Alcance de esta entrega
+
+Incluido: pacientes (alta, edición, borrado protegido, expediente), terapeutas, asignaciones,
+planes, objetivos con avance, acuerdos de sesión, sesiones con cambio de estado y bloqueo de sesiones cerradas, y
+la detección de pendientes en la página principal.
+
+Fuera de esta entrega (aún no se ve en clase): MongoDB (cuestionarios, bitácoras, notas y
+resúmenes), inicio de sesión y roles, cifrado, triggers de auditoría y gráficas con Highcharts.

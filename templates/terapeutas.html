@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Terapeutas</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Terapeutas</h1>
+<p><a class="boton" href="/insertar_terapeuta">+ Registrar terapeuta</a></p>
+
+<table>
+  <tr>
+    <th>id</th>
+    <th>Nombres</th>
+    <th>Apellidos</th>
+    <th>Cédula</th>
+    <th>Email</th>
+    <th>Teléfono</th>
+    <th>Área</th>
+    <th>Estado</th>
+    <th>Pacientes activos</th>
+  </tr>
+  {% for terapeuta in Terapeutas %}
+  <tr>
+    <td>{{ terapeuta[0] }}</td>
+    <td>{{ terapeuta[1] }}</td>
+    <td>{{ terapeuta[2] }}</td>
+    <td>{{ terapeuta[3] }}</td>
+    <td>{{ terapeuta[4] or '' }}</td>
+    <td>{{ terapeuta[5] or '' }}</td>
+    <td>{{ terapeuta[6] }}</td>
+    <td>{{ terapeuta[7] }}</td>
+    <td>{{ terapeuta[8] }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Actualizar paciente</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Actualizar paciente {{ Paciente[11] }}</h1>
+
+<form id="formPaciente" action="{{ url_for('actualizar') }}" method="POST">
+<input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+<table class="tabla-form">
+  <tr>
+    <td><label for="nombres">Nombres</label></td>
+    <td><input type="text" id="nombres" name="nombres" value="{{ Paciente[1] }}" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="apellidos">Apellidos</label></td>
+    <td><input type="text" id="apellidos" name="apellidos" value="{{ Paciente[2] }}" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="fecha_nacimiento">Fecha de nacimiento</label></td>
+    <td><input type="date" id="fecha_nacimiento" name="fecha_nacimiento" value="{{ Paciente[3] }}" required></td>
+  </tr>
+  <tr>
+    <td><label for="genero">Género</label></td>
+    <td>
+      <select id="genero" name="genero">
+        <option value="">-- Seleccione --</option>
+        <option value="M" {% if Paciente[4] == 'M' %}selected{% endif %}>Masculino</option>
+        <option value="F" {% if Paciente[4] == 'F' %}selected{% endif %}>Femenino</option>
+        <option value="O" {% if Paciente[4] == 'O' %}selected{% endif %}>Otro</option>
+        <option value="NO_ESPECIFICADO" {% if Paciente[4] == 'NO_ESPECIFICADO' %}selected{% endif %}>No especificado</option>
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="email">Email</label></td>
+    <td><input type="email" id="email" name="email" value="{{ Paciente[5] or '' }}" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono">Teléfono</label></td>
+    <td><input type="tel" id="telefono" name="telefono" value="{{ Paciente[6] or '' }}" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td><label for="direccion">Dirección</label></td>
+    <td><textarea id="direccion" name="direccion" rows="3">{{ Paciente[7] or '' }}</textarea></td>
+  </tr>
+  <tr>
+    <td><label for="contacto_emergencia">Contacto de emergencia</label></td>
+    <td><input type="text" id="contacto_emergencia" name="contacto_emergencia" value="{{ Paciente[8] or '' }}" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono_emergencia">Teléfono de emergencia</label></td>
+    <td><input type="tel" id="telefono_emergencia" name="telefono_emergencia" value="{{ Paciente[9] or '' }}" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td><label for="estado">Estado</label></td>
+    <td>
+      <select id="estado" name="estado">
+        <option value="activo" {% if Paciente[10] == 'activo' %}selected{% endif %}>Activo</option>
+        <option value="inactivo" {% if Paciente[10] == 'inactivo' %}selected{% endif %}>Inactivo</option>
+        <option value="alta" {% if Paciente[10] == 'alta' %}selected{% endif %}>Alta</option>
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td></td>
+    <td>
+      <button type="reset">Limpiar</button>
+      <button type="submit">Guardar</button>
+    </td>
+  </tr>
+</table>
+</form>
+</div>
+</body>
+</html>

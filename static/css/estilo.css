@@ -1,0 +1,135 @@
+/* Estilos generales de la aplicación */
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #222;
+  background-color: #f6f7f9;
+}
+
+.contenido {
+  padding: 16px 24px;
+}
+
+h1 { margin-top: 8px; }
+
+/* Barra de navegación horizontal (patrón de W3Schools) */
+ul {
+  list-style-type: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #2f4858;
+}
+
+li {
+  float: left;
+}
+
+li a {
+  display: block;
+  color: white;
+  text-align: center;
+  padding: 14px 16px;
+  text-decoration: none;
+}
+
+li a:hover {
+  background-color: #1f3140;
+}
+
+/* Tablas de registros */
+table {
+  border-collapse: collapse;
+  background-color: white;
+  margin-bottom: 24px;
+}
+
+th, td {
+  border: 1px solid #d4d8dd;
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background-color: #e8edf1;
+}
+
+tr:hover td {
+  background-color: #f2f6f9;
+}
+
+/* Formularios en tabla: sin bordes */
+.tabla-form td {
+  border: none;
+}
+
+input[type=text], input[type=email], input[type=tel], input[type=date],
+input[type=datetime-local], input[type=number], select, textarea {
+  padding: 6px;
+  min-width: 280px;
+  border: 1px solid #b8c0c8;
+  border-radius: 4px;
+}
+
+input.corto { min-width: 70px; width: 70px; }
+
+td form select { min-width: 130px; }
+
+button, .boton {
+  background-color: #2f6f8f;
+  color: white;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+button:hover, .boton:hover {
+  background-color: #245670;
+}
+
+/* Aviso obligatorio de uso */
+.aviso {
+  background-color: #fff4d6;
+  border-left: 4px solid #d79b00;
+  padding: 10px 14px;
+  margin: 12px 0 20px;
+  max-width: 900px;
+}
+
+.sin-salto {
+  white-space: nowrap;
+}
+
+.nota {
+  color: #777;
+  font-size: 0.9em;
+}
+
+/* Barra de avance de objetivos */
+.barra {
+  width: 100px;
+  height: 10px;
+  background-color: #e3e7ea;
+  border-radius: 5px;
+  display: inline-block;
+}
+
+.relleno {
+  height: 10px;
+  background-color: #3a9a6b;
+  border-radius: 5px;
+}
+
+/* Color por estado de sesión */
+.estado-cerrada    { color: #2e7d32; }
+.estado-no_asistio { color: #c62828; }
+.estado-cancelada  { color: #888; }
+.estado-programada,
+.estado-confirmada,
+.estado-en_curso   { color: #1f5f99; font-weight: bold; }
+
+.vencido { color: #c62828; }

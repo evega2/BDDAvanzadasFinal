@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Asignaciones</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Asignaciones terapeuta-paciente</h1>
+<p><a class="boton" href="/insertar_asignacion">+ Nueva asignación</a></p>
+
+<table>
+  <tr>
+    <th>id</th>
+    <th>Código</th>
+    <th>Paciente</th>
+    <th>Terapeuta</th>
+    <th>Inicio</th>
+    <th>Fin</th>
+    <th>Motivo</th>
+    <th>Estado</th>
+    <th>Expediente</th>
+    <th>Finalizar</th>
+  </tr>
+  {% for asignacion in Asignaciones %}
+  <tr>
+    <td>{{ asignacion[0] }}</td>
+    <td>{{ asignacion[1] }}</td>
+    <td>{{ asignacion[2] }}</td>
+    <td>{{ asignacion[3] }}</td>
+    <td>{{ asignacion[4] }}</td>
+    <td>{{ asignacion[5] or '' }}</td>
+    <td>{{ asignacion[6] or '' }}</td>
+    <td>{{ asignacion[7] }}</td>
+    <td><a href="/expediente/{{ asignacion[8] }}">Ver</a></td>
+    <td>
+      {% if asignacion[7] == 'activa' %}
+      <form action="/finalizar_asignacion/{{ asignacion[0] }}" method="POST"
+            onsubmit="return confirm('Se cerrará el plan y se cancelarán las sesiones futuras. ¿Continuar?');">
+        <button type="submit">Finalizar</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

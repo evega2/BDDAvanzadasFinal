@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Programar sesión</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Programar una sesión</h1>
+<p>El número de sesión lo calcula el procedimiento almacenado.</p>
+
+<form id="formSesion" action="/registra_sesion" method="POST">
+<table class="tabla-form">
+  <tr>
+    <td><label for="id_asignacion">Paciente</label></td>
+    <td>
+      <select id="id_asignacion" name="id_asignacion" required>
+        <option value="">-- Seleccione --</option>
+        {% for asignacion in Asignaciones %}
+        <option value="{{ asignacion[0] }}">{{ asignacion[1] }} - {{ asignacion[2] }} (con {{ asignacion[3] }})</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="fecha_hora">Fecha y hora</label></td>
+    <td><input type="datetime-local" id="fecha_hora" name="fecha_hora" required></td>
+  </tr>
+  <tr>
+    <td><label for="duracion_min">Duración (min)</label></td>
+    <td><input type="number" id="duracion_min" name="duracion_min" value="50" min="15" max="180" required></td>
+  </tr>
+  <tr>
+    <td><label for="modalidad">Modalidad</label></td>
+    <td>
+      <select id="modalidad" name="modalidad" required>
+        <option value="presencial">Presencial</option>
+        <option value="videollamada">Videollamada</option>
+        <option value="telefonica">Telefónica</option>
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="motivo">Motivo</label></td>
+    <td><input type="text" id="motivo" name="motivo" maxlength="200" value="Seguimiento semanal"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Programar</button></td>
+  </tr>
+</table>
+</form>
+</div>
+</body>
+</html>

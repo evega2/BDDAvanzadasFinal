@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Planes terapéuticos</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Planes terapéuticos</h1>
+<p>
+  <a class="boton" href="/insertar_plan">+ Nuevo plan</a>
+  <a class="boton" href="/insertar_objetivo">+ Nuevo objetivo</a>
+</p>
+
+<table>
+  <tr>
+    <th>id</th>
+    <th>Código</th>
+    <th>Paciente</th>
+    <th>Terapeuta</th>
+    <th>Objetivo general</th>
+    <th>Enfoque</th>
+    <th>Inicio</th>
+    <th>Revisión</th>
+    <th>Estado</th>
+    <th>Objetivos</th>
+    <th>Expediente</th>
+  </tr>
+  {% for plan in Planes %}
+  <tr>
+    <td>{{ plan[0] }}</td>
+    <td>{{ plan[1] }}</td>
+    <td>{{ plan[2] }}</td>
+    <td>{{ plan[3] }}</td>
+    <td>{{ plan[4] }}</td>
+    <td>{{ plan[5] or '' }}</td>
+    <td>{{ plan[6] }}</td>
+    <td>{{ plan[7] }}</td>
+    <td>{{ plan[8] }}</td>
+    <td>{{ plan[9] }}</td>
+    <td><a href="/expediente/{{ plan[10] }}">Ver</a></td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

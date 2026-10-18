@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Expediente</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Expediente {{ Resumen[1] }}</h1>
+
+<!-- Resumen longitudinal (sp_resumenpaciente) -->
+<table class="tabla-form">
+  <tr><td>Paciente</td><td>{{ Resumen[2] }} ({{ Resumen[3] }} años)</td></tr>
+  <tr><td>Estado</td><td>{{ Resumen[4] }}</td></tr>
+  <tr><td>Terapeuta actual</td><td>{{ Resumen[5] or 'Sin asignación activa' }}</td></tr>
+  <tr><td>Sesiones registradas</td><td>{{ Resumen[6] }}</td></tr>
+  <tr><td>Asistidas / No asistió / Canceladas</td><td>{{ Resumen[7] or 0 }} / {{ Resumen[8] or 0 }} / {{ Resumen[9] or 0 }}</td></tr>
+  <tr><td>Última sesión cerrada</td><td>{{ Resumen[10] or '-' }}</td></tr>
+  <tr><td>Próxima sesión</td><td>{{ Resumen[11] or 'No hay sesión programada' }}</td></tr>
+  <tr><td>Adherencia</td><td>{% if Resumen[12] is not none %}{{ Resumen[12] }} %{% else %}-{% endif %}</td></tr>
+</table>
+
+<h2>Objetivos del plan vigente</h2>
+{% if Objetivos|length == 0 %}
+<p>El paciente no tiene un plan vigente con objetivos.</p>
+{% else %}
+<table>
+  <tr>
+    <th>Objetivo</th>
+    <th>Indicador</th>
+    <th>Inicial</th>
+    <th>Meta</th>
+    <th>Actual</th>
+    <th>Avance</th>
+    <th>Estado</th>
+    <th>Fecha objetivo</th>
+    <th>Registrar medición</th>
+  </tr>
+  {% for objetivo in Objetivos %}
+  <tr>
+    <td>{{ objetivo[1] }}</td>
+    <td>{{ objetivo[2] }}</td>
+    <td>{{ objetivo[3] }}</td>
+    <td>{{ objetivo[4] }}</td>
+    <td>{{ objetivo[5] if objetivo[5] is not none else '-' }}</td>
+    <td class="sin-salto">
+      <div class="barra"><div class="relleno" style="width: {{ objetivo[6] }}%"></div></div>
+      {{ objetivo[6] }} %
+    </td>
+    <td>{{ objetivo[7] }}</td>
+    <td>{{ objetivo[8] or '' }}</td>
+    <td>
+      <form action="/avance_objetivo/{{ objetivo[0] }}" method="POST" class="sin-salto">
+        <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
+        <input type="number" name="valor_actual" step="0.1" required class="corto">
+        <button type="submit">Guardar</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<h2>Acuerdos y tareas</h2>
+<table>
+  <tr>
+    <th>Acuerdo</th>
+    <th>Sesión</th>
+    <th>Fecha límite</th>
+    <th>Estado</th>
+    <th>Cambiar</th>
+  </tr>
+  {% for acuerdo in Acuerdos %}
+  <tr>
+    <td>{{ acuerdo[1] }}</td>
+    <td>{{ acuerdo[2] }}</td>
+    <td>{{ acuerdo[3] or '' }}{% if acuerdo[5] %} <b class="vencido">(vencido)</b>{% endif %}</td>
+    <td>{{ acuerdo[4] }}</td>
+    <td>
+      {% if acuerdo[4] == 'pendiente' %}
+      <form action="/estado_acuerdo/{{ acuerdo[0] }}" method="POST" class="sin-salto">
+        <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
+        <button type="submit" name="estado" value="cumplido">Cumplido</button>
+        <button type="submit" name="estado" value="cancelado">Cancelar</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h3>Nuevo acuerdo</h3>
+<form action="/registra_acuerdo" method="POST">
+<input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
+<table class="tabla-form">
+  <tr>
+    <td><label for="id_sesion">Sesión</label></td>
+    <td>
+      <select id="id_sesion" name="id_sesion" required>
+        {% for sesion in Sesiones %}
+        {% if sesion[4] == 'cerrada' %}
+        <option value="{{ sesion[0] }}">Sesión {{ sesion[1] }} - {{ sesion[2].strftime('%d/%m/%Y') }}</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="descripcion">Acuerdo</label></td>
+    <td><input type="text" id="descripcion" name="descripcion" maxlength="300" required></td>
+  </tr>
+  <tr>
+    <td><label for="fecha_limite">Fecha límite</label></td>
+    <td><input type="date" id="fecha_limite" name="fecha_limite"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Agregar</button></td>
+  </tr>
+</table>
+</form>
+
+<h2>Historial de sesiones</h2>
+<table>
+  <tr>
+    <th>#</th>
+    <th>Fecha y hora</th>
+    <th>Modalidad</th>
+    <th>Estado</th>
+    <th>Terapeuta</th>
+  </tr>
+  {% for sesion in Sesiones %}
+  <tr>
+    <td>{{ sesion[1] }}</td>
+    <td>{{ sesion[2].strftime('%d/%m/%Y %H:%M') }}</td>
+    <td>{{ sesion[3] }}</td>
+    <td class="estado-{{ sesion[4] }}">{{ sesion[4] }}</td>
+    <td>{{ sesion[5] }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

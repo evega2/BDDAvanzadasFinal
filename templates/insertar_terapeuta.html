@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Registrar terapeuta</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Registrar un terapeuta</h1>
+
+<form id="formTerapeuta" action="/registra_terapeuta" method="POST">
+<table class="tabla-form">
+  <tr>
+    <td><label for="nombres">Nombres</label></td>
+    <td><input type="text" id="nombres" name="nombres" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="apellidos">Apellidos</label></td>
+    <td><input type="text" id="apellidos" name="apellidos" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="cedula_profesional">Cédula profesional</label></td>
+    <td><input type="text" id="cedula_profesional" name="cedula_profesional" maxlength="50" required></td>
+  </tr>
+  <tr>
+    <td><label for="email">Email</label></td>
+    <td><input type="email" id="email" name="email" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono">Teléfono</label></td>
+    <td><input type="tel" id="telefono" name="telefono" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td><label for="id_area">Área</label></td>
+    <td>
+      <select id="id_area" name="id_area" required>
+        <option value="">-- Seleccione --</option>
+        {% for area in Areas %}
+        <option value="{{ area[0] }}">{{ area[1] }}</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Registrar</button></td>
+  </tr>
+</table>
+</form>
+</div>
+</body>
+</html>

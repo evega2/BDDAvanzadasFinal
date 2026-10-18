@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Nueva asignación</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Asignar un paciente a un terapeuta</h1>
+<p>Solo aparecen los pacientes activos que no tienen una asignación activa.</p>
+
+<form id="formAsignacion" action="/registra_asignacion" method="POST">
+<table class="tabla-form">
+  <tr>
+    <td><label for="id_paciente">Paciente</label></td>
+    <td>
+      <select id="id_paciente" name="id_paciente" required>
+        <option value="">-- Seleccione --</option>
+        {% for paciente in Pacientes %}
+        <option value="{{ paciente[0] }}">{{ paciente[1] }} - {{ paciente[2] }}</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="id_terapeuta">Terapeuta</label></td>
+    <td>
+      <select id="id_terapeuta" name="id_terapeuta" required>
+        <option value="">-- Seleccione --</option>
+        {% for terapeuta in Terapeutas %}
+        <option value="{{ terapeuta[0] }}">{{ terapeuta[1] }} ({{ terapeuta[2] }})</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td><label for="motivo">Motivo</label></td>
+    <td><input type="text" id="motivo" name="motivo" maxlength="200"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Asignar</button></td>
+  </tr>
+</table>
+</form>
+</div>
+</body>
+</html>

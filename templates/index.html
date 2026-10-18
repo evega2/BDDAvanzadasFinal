@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Seguimiento terapéutico</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Plataforma de seguimiento terapéutico</h1>
+
+<div class="aviso">
+  <b>Aviso de uso:</b> esta plataforma es una herramienta de apoyo administrativo y de registro.
+  No sustituye la atención de un profesional de la salud mental, no emite diagnósticos y no
+  monitorea ni responde emergencias. Si usted o alguien más está en riesgo inmediato, llame
+  al 911 o a la Línea de la Vida (800 911 2000).
+</div>
+
+<h2>Pendientes ({{ Pendientes|length }})</h2>
+<p>Casos que requieren atención, detectados por <code>sp_obtenerpendientes</code>.</p>
+
+<table>
+  <tr>
+    <th>Tipo</th>
+    <th>Paciente</th>
+    <th>Terapeuta</th>
+    <th>Detalle</th>
+    <th>Fecha</th>
+    <th>Expediente</th>
+  </tr>
+  {% for pendiente in Pendientes %}
+  <tr>
+    <td>{{ pendiente[0] }}</td>
+    <td>{{ pendiente[1] }}</td>
+    <td>{{ pendiente[2] }}</td>
+    <td>{{ pendiente[3] }}</td>
+    <td>{{ pendiente[4] or '' }}</td>
+    <td><a href="/expediente/{{ pendiente[5] }}">Ver</a></td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

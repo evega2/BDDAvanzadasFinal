@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Sesiones</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Agenda de sesiones</h1>
+<p>Sesiones de los últimos 14 días y las próximas. Una sesión cerrada ya no se puede cambiar.</p>
+<p><a class="boton" href="/insertar_sesion">+ Programar sesión</a></p>
+
+<table>
+  <tr>
+    <th>Fecha y hora</th>
+    <th>Código</th>
+    <th>Paciente</th>
+    <th>Terapeuta</th>
+    <th>#</th>
+    <th>Modalidad</th>
+    <th>Estado</th>
+    <th>Cambiar estado</th>
+  </tr>
+  {% for sesion in Sesiones %}
+  <tr>
+    <td>{{ sesion[1].strftime('%d/%m/%Y %H:%M') }}</td>
+    <td><a href="/expediente/{{ sesion[8] }}">{{ sesion[2] }}</a></td>
+    <td>{{ sesion[3] }}</td>
+    <td>{{ sesion[4] }}</td>
+    <td>{{ sesion[5] }}</td>
+    <td>{{ sesion[6] }}</td>
+    <td class="estado-{{ sesion[7] }}">{{ sesion[7] }}</td>
+    <td>
+      {% if sesion[7] != 'cerrada' %}
+      <form action="/estado_sesion/{{ sesion[0] }}" method="POST">
+        <select name="estado">
+          <option value="programada" {% if sesion[7] == 'programada' %}selected{% endif %}>Programada</option>
+          <option value="confirmada" {% if sesion[7] == 'confirmada' %}selected{% endif %}>Confirmada</option>
+          <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
+          <option value="cerrada">Cerrada</option>
+          <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
+          <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
+        </select>
+        <button type="submit">Guardar</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</body>
+</html>

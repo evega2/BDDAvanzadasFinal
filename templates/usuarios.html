@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usuarios · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <h1>Usuarios</h1>
+    <p class="subtitulo">{{ Usuarios|length }} cuentas · los terapeutas reciben su cuenta al registrarlos</p>
+  </div>
+</div>
+
+<table>
+  <tr>
+    <th>Usuario</th>
+    <th>Nombre</th>
+    <th>Rol</th>
+    <th>Último acceso</th>
+    <th>Estado</th>
+    <th>Restablecer contraseña</th>
+  </tr>
+  {% for usuario in Usuarios %}
+  <tr>
+    <td class="sin-salto"><b>{{ usuario[1] }}</b></td>
+    <td>{{ usuario[2] }}</td>
+    <td>{{ usuario[3] }}</td>
+    <td class="sin-salto nota">{{ usuario[6] or 'Nunca' }}</td>
+    <td class="sin-salto">
+      {% if usuario[5] %}<span class="insignia activo">Activo</span>{% else %}<span class="insignia">Inactivo</span>{% endif %}
+      {% if not usuario[7] %}<span class="insignia pendiente">Sin contraseña</span>{% endif %}
+      <form action="/estado_usuario/{{ usuario[0] }}" method="POST" class="en-linea">
+        {% if usuario[5] %}
+        <input type="hidden" name="activo" value="false">
+        <button type="submit" class="enlace peligro">Desactivar</button>
+        {% else %}
+        <input type="hidden" name="activo" value="true">
+        <button type="submit" class="enlace">Activar</button>
+        {% endif %}
+      </form>
+    </td>
+    <td>
+      <form action="/restablecer_contrasena" method="POST" class="en-linea">
+        <input type="hidden" name="usuario" value="{{ usuario[1] }}">
+        <input type="password" name="nueva" minlength="8" required placeholder="Nueva" class="medio" autocomplete="new-password">
+        <button type="submit" class="chico secundario">Guardar</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

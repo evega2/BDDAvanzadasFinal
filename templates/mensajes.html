@@ -1,0 +1,9 @@
+{% with mensajes = get_flashed_messages(with_categories=true) %}
+{% if mensajes %}
+<div class="mensajes">
+  {% for categoria, mensaje in mensajes %}
+  <p class="flash {{ categoria }}">{{ mensaje }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+{% endwith %}

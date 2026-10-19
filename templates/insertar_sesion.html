@@ -2,21 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Programar sesión · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-<nav class="barra-nav">
-  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
-  <ul>
-    <li><a href="/">Inicio</a></li>
-    <li><a href="/sesiones" class="activo">Agenda</a></li>
-    <li><a href="/pacientes">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    <li><a href="/planes">Planes</a></li>
-    <li><a href="/terapeutas">Terapeutas</a></li>
-  </ul>
-</nav>
+{% include 'navbar.html' %}
 
 <div class="contenido">
 <h1>Programar sesión</h1>
@@ -46,9 +38,9 @@
     <td><label for="modalidad">Modalidad</label></td>
     <td>
       <select id="modalidad" name="modalidad" required>
-        <option value="presencial">Presencial</option>
-        <option value="videollamada">Videollamada</option>
-        <option value="telefonica">Telefónica</option>
+        {% for modalidad in Modalidades %}
+        <option value="{{ modalidad[0] }}" {% if modalidad[0] == 'presencial' %}selected{% endif %}>{{ modalidad[1] }}</option>
+        {% endfor %}
       </select>
     </td>
   </tr>
@@ -62,13 +54,7 @@
   </tr>
 </table>
 </form>
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

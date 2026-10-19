@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+
+<div class="contenido">
+<div class="acceso">
+  <p class="marca-acceso">ALMA</p>
+  <p class="subtitulo">Acompañamiento, Logros y Monitoreo del Avance terapéutico</p>
+  {% include 'mensajes.html' %}
+  <form action="{{ url_for('login', siguiente=request.args.get('siguiente', '')) }}" method="POST" class="panel">
+    <label for="usuario">Usuario</label>
+    <input type="text" id="usuario" name="usuario" value="{{ Usuario }}" maxlength="50" required autofocus autocomplete="username">
+    <label for="contrasena">Contraseña</label>
+    <input type="password" id="contrasena" name="contrasena" required autocomplete="current-password">
+    <button type="submit">Entrar</button>
+  </form>
+</div>
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cambiar contraseña · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<h1>Cambiar contraseña</h1>
+<p class="subtitulo">Usuario: {{ session.usuario }}</p>
+
+<form action="/contrasena" method="POST" data-validar-contrasena>
+<table class="tabla-form">
+  <tr>
+    <td><label for="actual">Contraseña actual</label></td>
+    <td><input type="password" id="actual" name="actual" required autocomplete="current-password"></td>
+  </tr>
+  <tr>
+    <td><label for="nueva">Nueva contraseña</label></td>
+    <td><input type="password" id="nueva" name="nueva" minlength="8" required autocomplete="new-password">
+      <p class="ayuda">Mínimo 8 caracteres.</p></td>
+  </tr>
+  <tr>
+    <td><label for="confirmacion">Confirmar</label></td>
+    <td><input type="password" id="confirmacion" name="confirmacion" minlength="8" required autocomplete="new-password"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Guardar</button> <a class="boton secundario" href="/">Cancelar</a></td>
+  </tr>
+</table>
+</form>
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

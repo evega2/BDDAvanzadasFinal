@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <h1>Bitácora</h1>
+    <p class="subtitulo">Últimos 200 movimientos. Los registran los triggers de 06_triggers.sql y los inicios de sesión.</p>
+  </div>
+</div>
+
+<form action="/bitacora" method="GET" class="filtros">
+  <select name="tabla">
+    <option value="">Todas las tablas</option>
+    {% for tabla in ['pacientes', 'terapeutas', 'asignaciones', 'planes_terapeuticos', 'sesiones', 'usuarios'] %}
+    <option value="{{ tabla }}" {% if Tabla == tabla %}selected{% endif %}>{{ tabla }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="secundario">Filtrar</button>
+</form>
+
+{% if not Registros %}
+<p class="vacio">No hay movimientos registrados.</p>
+{% else %}
+<table>
+  <tr>
+    <th>Fecha</th>
+    <th>Usuario</th>
+    <th>Tabla</th>
+    <th>Operación</th>
+    <th>Id</th>
+    <th>Detalle</th>
+  </tr>
+  {% for registro in Registros %}
+  <tr>
+    <td class="sin-salto nota">{{ registro[1] }}</td>
+    <td>{{ registro[2] or '(sistema)' }}</td>
+    <td>{{ registro[3] }}</td>
+    <td><span class="insignia op-{{ registro[4]|lower }}">{{ registro[4] }}</span></td>
+    <td>{{ registro[5] or '' }}</td>
+    <td>{{ registro[6] or '' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

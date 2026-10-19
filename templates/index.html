@@ -2,31 +2,25 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inicio · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-<nav class="barra-nav">
-  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
-  <ul>
-    <li><a href="/" class="activo">Inicio</a></li>
-    <li><a href="/sesiones">Agenda</a></li>
-    <li><a href="/pacientes">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    <li><a href="/planes">Planes</a></li>
-    <li><a href="/terapeutas">Terapeutas</a></li>
-  </ul>
-</nav>
+{% include 'navbar.html' %}
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Inicio</h1>
-    <p class="subtitulo">{{ Resumen[6] }}</p>
+    <p class="subtitulo">{{ Resumen[6] }}{% if session.rol == 'terapeuta' %} · Solo tus casos{% endif %}</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_sesion">+ Programar sesión</a>
+    {% if session.rol in ['administrador', 'recepcion'] %}
     <a class="boton secundario" href="/insertar">+ Registrar paciente</a>
+    {% endif %}
   </div>
 </div>
 
@@ -53,7 +47,7 @@
   </div>
 </div>
 
-{% if Resumen[5] > 0 %}
+{% if Resumen[5] > 0 and session.rol in ['administrador', 'recepcion'] %}
 <p class="mensaje">
   {% if Resumen[5] == 1 %}1 paciente espera que se le asigne{% else %}{{ Resumen[5] }} pacientes esperan que se les asigne{% endif %} un terapeuta.
   <a href="/insertar_asignacion">Abrir caso</a>
@@ -107,7 +101,7 @@
         {% for pendiente in PendSesiones %}
         <tr>
           <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
-          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td>{% if session.rol != 'recepcion' %}<a href="/sesion/{{ pendiente[6] }}">{{ pendiente[2] }}</a>{% else %}{{ pendiente[2] }}{% endif %}<br><span class="nota">{{ pendiente[1] }}</span></td>
           <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
         </tr>
         {% endfor %}
@@ -198,13 +192,7 @@
 
 </div>
 
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consultas · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <h1>Consultas</h1>
+    <p class="subtitulo">Cada consulta es una vista de 05_vistas.sql que Flask lee con SELECT * FROM.</p>
+  </div>
+</div>
+
+<div class="consultas">
+  <nav class="indice">
+    {% for consulta in Consultas %}
+    <a href="/consultas?v={{ consulta[0] }}" {% if consulta[0] == Consulta[0] %}class="activo"{% endif %}>
+      <span class="tecnica">{{ consulta[1] }}</span>
+      {{ consulta[2] }}
+    </a>
+    {% endfor %}
+  </nav>
+
+  <section class="panel resultado">
+    <p class="tecnica">{{ Consulta[1] }}</p>
+    <h2>{{ Consulta[2] }}</h2>
+    <p>{{ Consulta[3] }}</p>
+    <details class="grupo">
+      <summary>Ver el SQL de {{ Consulta[0] }}</summary>
+      <pre>{{ Sql }}</pre>
+    </details>
+    <p class="nota">{{ Filas|length }} filas</p>
+    <div class="tabla-movil">
+    <table class="lista">
+      <tr>
+        {% for columna in Columnas %}<th>{{ columna }}</th>{% endfor %}
+      </tr>
+      {% for fila in Filas %}
+      <tr>
+        {% for valor in fila %}<td>{% if valor != None %}{{ valor }}{% endif %}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+  </section>
+</div>
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

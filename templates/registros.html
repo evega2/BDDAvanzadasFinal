@@ -2,32 +2,43 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pacientes · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-<nav class="barra-nav">
-  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
-  <ul>
-    <li><a href="/">Inicio</a></li>
-    <li><a href="/sesiones">Agenda</a></li>
-    <li><a href="/pacientes" class="activo">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    <li><a href="/planes">Planes</a></li>
-    <li><a href="/terapeutas">Terapeutas</a></li>
-  </ul>
-</nav>
+{% include 'navbar.html' %}
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Pacientes</h1>
-    <p class="subtitulo">{{ Total[0] }} registrados</p>
+    <p class="subtitulo">{% if session.rol == 'terapeuta' %}{{ Total[0] }} con caso activo contigo{% else %}{{ Total[0] }} registrados{% endif %}</p>
   </div>
+  {% if session.rol in ['administrador', 'recepcion'] %}
   <div class="acciones">
     <a class="boton" href="/insertar">+ Registrar paciente</a>
   </div>
+  {% endif %}
 </div>
+
+<form action="/pacientes" method="GET" class="filtros">
+  <input type="search" name="q" value="{{ Busqueda }}" placeholder="Buscar por nombre o código">
+  <select name="estado">
+    <option value="">Todos los estados</option>
+    <option value="activo" {% if Estado == 'activo' %}selected{% endif %}>Activo</option>
+    <option value="inactivo" {% if Estado == 'inactivo' %}selected{% endif %}>Inactivo</option>
+    <option value="alta" {% if Estado == 'alta' %}selected{% endif %}>Alta</option>
+  </select>
+  <button type="submit" class="secundario">Buscar</button>
+  {% if Busqueda or Estado %}<a href="/pacientes">Limpiar</a>{% endif %}
+</form>
+
+{% if not Pacientes %}
+<p class="vacio">No hay pacientes que coincidan con la búsqueda.</p>
+{% else %}
+<div class="tabla-movil">
 
 <table>
   <tr>
@@ -49,30 +60,32 @@
     <td class="sin-salto">{{ paciente[7] or '' }}</td>
     <td>
       {% if paciente[9] %}{{ paciente[9] }}
-      {% elif paciente[8] == 'activo' %}<a href="/insertar_asignacion">Asignar</a>
+      {% elif paciente[8] == 'activo' and session.rol != 'terapeuta' %}<a href="/insertar_asignacion">Asignar</a>
       {% endif %}
     </td>
     <td><span class="insignia {{ paciente[8] }}">{{ paciente[11] }}</span></td>
     <td class="sin-salto">
+      {% if session.rol in ['administrador', 'recepcion'] %}
       <a href="/editar/{{ paciente[0] }}">Editar</a>
-      {% if paciente[10] == 0 %}
-      <form action="/borrar/{{ paciente[0] }}" method="POST" class="en-linea"
-            onsubmit="return confirm('Se borrará el registro de este paciente. ¿Continuar?');">
-        <button type="submit" class="enlace peligro">Borrar</button>
+      {% if paciente[8] == 'inactivo' %}
+      <form action="/reactivar_paciente/{{ paciente[0] }}" method="POST" class="en-linea">
+        <button type="submit" class="enlace">Reactivar</button>
       </form>
+      {% elif not paciente[12] %}
+      <form action="/baja_paciente/{{ paciente[0] }}" method="POST" class="en-linea"
+            data-confirmar="El paciente quedará inactivo. Su expediente se conserva y se puede reactivar. ¿Dar de baja?">
+        <button type="submit" class="enlace peligro">Dar de baja</button>
+      </form>
+      {% endif %}
       {% endif %}
     </td>
   </tr>
   {% endfor %}
 </table>
+</div>
+{% endif %}
 
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
+{% include 'footer.html' %}
 </div>
 </body>
 </html>

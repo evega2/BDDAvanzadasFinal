@@ -1,8 +1,12 @@
 # =====================================================================
 # generar_datos.py
 # Genera 03_datos.sql con datos ficticios aleatorios.
-# La semilla es fija, así que siempre genera los mismos datos.
+# La semilla es fija: con la misma fecha siempre genera los mismos datos.
+# Las fechas se calculan desde HOY (el día en que se corre), así que conviene
+# volver a generarlo antes de una demostración para que haya sesiones "hoy".
 #     python3 generar_datos.py
+# Los usuarios se crean SIN contraseña utilizable ('!'); se fijan después con
+# fijar_contrasenas.py, para que ninguna contraseña quede escrita en un archivo.
 # Los INSERT no llevan los id: la base los asigna (IDENTITY). Por eso
 # 03_datos.sql se debe cargar en una base recién creada (ids 1, 2, 3...).
 # =====================================================================
@@ -10,7 +14,7 @@ import random
 from datetime import date, datetime, timedelta
 
 random.seed(2026)
-HOY = date(2026, 10, 17)
+HOY = date.today()
 
 NOMBRES_F = ['Ana', 'María', 'Sofía', 'Valeria', 'Camila', 'Fernanda', 'Daniela', 'Regina',
              'Ximena', 'Andrea', 'Paola', 'Lucía', 'Renata', 'Mariana', 'Gabriela', 'Natalia']
@@ -29,7 +33,42 @@ AREAS = [
   ('Terapia familiar y de pareja', 'Trabajo con dinámicas familiares y de pareja'),
   ('Psicología de la salud', 'Adherencia a tratamientos y hábitos saludables'),
   ('Neuropsicología', 'Evaluación y rehabilitación de funciones cognitivas'),
+  ('Psicología infantil y adolescente', 'Atención a niños, adolescentes y sus familias'),
+  ('Terapia de aceptación y compromiso', 'Flexibilidad psicológica y acción basada en valores'),
+  ('Psicología del trabajo', 'Estrés laboral, desgaste y conflictos en el trabajo'),
+  ('Tanatología', 'Acompañamiento en procesos de duelo y pérdida'),
+  ('Terapia breve', 'Intervenciones focalizadas de pocas sesiones'),
 ]
+
+ROLES = [
+  ('administrador', 'Acceso total: usuarios, terapeutas, consultas y bitácora'),
+  ('recepcion', 'Registra pacientes, abre y cierra casos y maneja la agenda'),
+  ('terapeuta', 'Atiende solo a sus pacientes asignados: expediente, planes y sesiones'),
+  ('auditor', 'Solo lectura de la bitácora y de los indicadores agregados'),
+]
+
+TIPOS_ACTIVIDAD = [
+  ('Psicoeducación', 'Explicación de conceptos sobre el problema y el tratamiento'),
+  ('Reestructuración cognitiva', 'Identificar y cuestionar pensamientos automáticos'),
+  ('Entrenamiento en respiración', 'Respiración diafragmática y control de la activación'),
+  ('Relajación muscular progresiva', 'Tensar y relajar grupos musculares'),
+  ('Revisión de tareas', 'Revisión de los acuerdos de la sesión anterior'),
+  ('Exposición gradual', 'Acercamiento progresivo a situaciones evitadas'),
+  ('Activación conductual', 'Programación de actividades agradables o con sentido'),
+  ('Solución de problemas', 'Definir el problema, generar opciones y elegir una'),
+  ('Mindfulness', 'Ejercicios de atención plena'),
+  ('Registro de emociones', 'Revisión del registro emocional de la semana'),
+  ('Entrenamiento en habilidades sociales', 'Ensayo de conductas asertivas'),
+  ('Aplicación de cuestionario', 'Aplicación de un instrumento simulado'),
+]
+
+OBSERVACIONES = ['Paciente participativo, buena disposición.', 'Refiere mejoría en el sueño.',
+                 'Se observa ansiedad al hablar del trabajo.', 'Cumplió parcialmente las tareas.',
+                 'Llegó tarde; sesión más corta.', 'Buen manejo de las técnicas de respiración.',
+                 'Reporta una semana difícil en casa.', 'Mayor claridad sobre sus objetivos.']
+PROXIMAS = ['Revisar registro de pensamientos', 'Practicar exposición gradual',
+            'Aplicar cuestionario de seguimiento', 'Revisar avance de objetivos',
+            'Trabajar habilidades sociales', 'Continuar con activación conductual']
 
 MOTIVOS = ['Ansiedad en el trabajo', 'Duelo reciente', 'Problemas de sueño', 'Estrés académico',
            'Conflictos familiares', 'Baja motivación', 'Manejo del enojo', 'Adaptación a un cambio de ciudad',
@@ -86,35 +125,23 @@ sql.append('-- =================================================================
 sql.append('BEGIN;')
 sql.append('')
 
-# --- Catálogos (valor que se guarda, texto que se muestra) ------------
-CATALOGOS = [
-  ('generos', [('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado')]),
-  ('estados_paciente', [('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta')]),
-  ('estados_terapeuta', [('activo', 'Activo'), ('inactivo', 'Inactivo')]),
-  ('estados_asignacion', [('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado')]),
-  ('estados_plan', [('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado')]),
-  ('estados_objetivo', [('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'),
-                        ('descartado', 'Descartado')]),
-  ('estados_sesion', [('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
-                      ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió')]),
-  ('estados_acuerdo', [('pendiente', 'Pendiente'), ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado')]),
-  ('modalidades', [('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica')]),
-]
-ROLES = [
-  ('administrador', 'Administra usuarios y catálogos; ve indicadores generales sin contenido clínico'),
-  ('coordinador', 'Registra terapeutas y asigna pacientes; ve indicadores y pendientes'),
-  ('terapeuta', 'Atiende solo a sus pacientes asignados: planes, objetivos, sesiones y acuerdos'),
-  ('recepcion', 'Registra pacientes y programa sesiones; no ve contenido clínico'),
+# --- Catálogos de texto para la pantalla -------------------------------
+ETIQUETAS = [
+  ('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta'),
+  ('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado'),
+  ('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado'),
+  ('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'), ('descartado', 'Descartado'),
+  ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado'),
+  ('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
+  ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió'),
+  ('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica'),
+  ('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado'),
 ]
 DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
          'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-for tabla, valores in CATALOGOS:
-  sql.append('INSERT INTO ' + tabla + ' (valor, texto) VALUES')
-  sql.append(',\n'.join(fila(v) for v in valores) + ';')
-  sql.append('')
-sql.append('INSERT INTO roles (nombre, descripcion) VALUES')
-sql.append(',\n'.join(fila(r) for r in ROLES) + ';')
+sql.append('INSERT INTO etiquetas (valor, texto) VALUES')
+sql.append(',\n'.join(fila(e) for e in ETIQUETAS) + ';')
 sql.append('')
 sql.append('INSERT INTO dias_semana (numero, nombre) VALUES')
 sql.append(',\n'.join(fila((i + 1, d)) for i, d in enumerate(DIAS)) + ';')
@@ -123,20 +150,37 @@ sql.append('INSERT INTO meses (numero, nombre) VALUES')
 sql.append(',\n'.join(fila((i + 1, m)) for i, m in enumerate(MESES)) + ';')
 sql.append('')
 
-# --- Áreas -------------------------------------------------------------
+sql.append("INSERT INTO modalidades (codigo, nombre) VALUES")
+sql.append("('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica');")
+sql.append('')
+sql.append("INSERT INTO estados_sesion (codigo, nombre, permite_cambios) VALUES")
+sql.append("('programada', 'Programada', true), ('confirmada', 'Confirmada', true), ('en_curso', 'En curso', true),")
+sql.append("('cerrada', 'Cerrada', false), ('cancelada', 'Cancelada', true), ('no_asistio', 'No asistió', true);")
+sql.append('')
+
+# --- Áreas, roles y tipos de actividad ----------------------------------
 sql.append('INSERT INTO areas (nombre, descripcion) VALUES')
 sql.append(',\n'.join(fila(a) for a in AREAS) + ';')
 sql.append('')
+sql.append('INSERT INTO roles (nombre, descripcion) VALUES')
+sql.append(',\n'.join(fila(r) for r in ROLES) + ';')
+sql.append('')
+sql.append('INSERT INTO tipos_actividad (nombre, descripcion) VALUES')
+sql.append(',\n'.join(fila(t) for t in TIPOS_ACTIVIDAD) + ';')
+sql.append('')
 
-# --- Terapeutas (el 6 está inactivo) ----------------------------------
+# --- Terapeutas --------------------------------------------------------
+# 12 terapeutas: del 1 al 9 llevan casos, el 10 y el 11 están activos sin
+# pacientes (se ven en el RIGHT JOIN y el FULL JOIN) y el 12 está inactivo.
+N_TERAPEUTAS = 12
 terapeutas = []
-for i in range(6):
+for i in range(N_TERAPEUTAS):
   genero = random.choice(['F', 'M'])
   nombre = random.choice(NOMBRES_F if genero == 'F' else NOMBRES_M)
   apellidos = random.choice(APELLIDOS) + ' ' + random.choice(APELLIDOS)
   correo = sin_acentos(nombre) + '.' + sin_acentos(apellidos.split()[0]) + str(i + 1) + '@terapia.mx'
   terapeutas.append((nombre, apellidos, 'CED-' + str(random.randint(1000000, 9999999)), correo,
-                     telefono(), (i % len(AREAS)) + 1, 'inactivo' if i == 5 else 'activo'))
+                     telefono(), (i % len(AREAS)) + 1, 'inactivo' if i == N_TERAPEUTAS - 1 else 'activo'))
 sql.append('INSERT INTO terapeutas (nombres, apellidos, cedula_profesional, email, telefono, id_area, estado) VALUES')
 sql.append(',\n'.join(fila(t) for t in terapeutas) + ';')
 sql.append('')
@@ -173,7 +217,7 @@ sql.append('')
 # --- Asignaciones ------------------------------------------------------
 # Pacientes 1-34 tienen asignación. Los pacientes 31-34 terminaron (finalizada)
 # y el 31 y 32 se reasignaron a otro terapeuta. Del 35 al 40 esperan asignación.
-activos = [1, 2, 3, 4, 5]          # ids de terapeutas activos
+activos = [1, 2, 3, 4, 5, 6, 7, 8, 9]   # ids de terapeutas que llevan casos
 asignaciones = []                  # (id_paciente, id_terapeuta, inicio, fin, motivo, estado)
 for i in range(1, 35):
   inicio = registro_paciente[i] + timedelta(days=random.randint(1, 10))
@@ -182,7 +226,7 @@ for i in range(1, 35):
     fin = inicio + timedelta(days=random.randint(60, 120))
     if fin > HOY - timedelta(days=20):
       fin = HOY - timedelta(days=20)
-    asignaciones.append((i, random.choice(activos + [6]), inicio, fin, motivo, 'finalizada'))
+    asignaciones.append((i, random.choice(activos + [N_TERAPEUTAS]), inicio, fin, motivo, 'finalizada'))
   else:
     asignaciones.append((i, random.choice(activos), inicio, None, motivo, 'activa'))
 for i in (31, 32):
@@ -210,18 +254,32 @@ for id_asig, a in enumerate(asignaciones, start=1):
     # Solo algunas sesiones recientes quedaron sin cerrar (pendiente: sesión sin cerrar)
     if a[5] == 'activa' and HOY - timedelta(days=30) <= fecha.date() < HOY - timedelta(days=1) and random.random() < 0.15:
       estado = 'programada'
-    sesiones.append((id_asig, numero, fecha.isoformat(sep=' '), 50, random.choices(['presencial', 'videollamada', 'telefonica'], [60, 35, 5])[0],
-                     'Seguimiento semanal' if numero > 1 else 'Primera sesión', estado))
+    obs = random.choice(OBSERVACIONES) if estado == 'cerrada' else None
+    prox = random.choice(PROXIMAS) if estado == 'cerrada' else None
+    sesiones.append((id_asig, numero, fecha.isoformat(sep=' '), random.choice([50, 50, 50, 45, 60]),
+                     random.choices(['presencial', 'videollamada', 'telefonica'], [60, 35, 5])[0],
+                     'Seguimiento semanal' if numero > 1 else 'Primera sesión', obs, prox, estado))
     fecha += timedelta(days=random.choice([7, 7, 7, 14]))
   # Próxima sesión en el futuro para las asignaciones activas que siguen en curso
   if a[5] == 'activa' and fin == HOY:
     numero += 1
     futura = datetime.combine(HOY + timedelta(days=random.randint(1, 10)), datetime.min.time()).replace(hour=random.choice([9, 11, 16, 18]))
     sesiones.append((id_asig, numero, futura.isoformat(sep=' '), 50, 'presencial', 'Seguimiento semanal',
-                     random.choice(['programada', 'confirmada'])))
+                     None, None, random.choice(['programada', 'confirmada'])))
 
-sql.append('INSERT INTO sesiones (id_asignacion, numero_sesion, fecha_hora, duracion_min, modalidad, motivo, estado) VALUES')
+sql.append('INSERT INTO sesiones (id_asignacion, numero_sesion, fecha_hora, duracion_min, modalidad, motivo,')
+sql.append('                      observaciones, proxima_accion, estado) VALUES')
 sql.append(',\n'.join(fila(s) for s in sesiones) + ';')
+sql.append('')
+
+# --- Actividades de las sesiones cerradas (1 o 2 por sesión) ------------
+actividades = []
+for id_ses, s in enumerate(sesiones, start=1):
+  if s[8] == 'cerrada':
+    for tipo in random.sample(range(1, len(TIPOS_ACTIVIDAD) + 1), random.randint(1, 2)):
+      actividades.append((id_ses, tipo, None, random.choice([10, 15, 20, 25])))
+sql.append('INSERT INTO actividades_sesion (id_sesion, id_tipo_actividad, descripcion, duracion_min) VALUES')
+sql.append(',\n'.join(fila(x) for x in actividades) + ';')
 sql.append('')
 
 # --- Planes, objetivos y avances --------------------------------------
@@ -292,7 +350,7 @@ acuerdos = []
 for id_ses, s in enumerate(sesiones, start=1):
   a = asignaciones[s[0] - 1]
   fecha_s = datetime.fromisoformat(s[2]).date()
-  if a[5] == 'activa' and s[6] == 'cerrada' and fecha_s >= HOY - timedelta(days=45) and random.random() < 0.5:
+  if a[5] == 'activa' and s[8] == 'cerrada' and fecha_s >= HOY - timedelta(days=45) and random.random() < 0.5:
     limite = fecha_s + timedelta(days=7)
     if limite >= HOY:
       est = 'pendiente'
@@ -301,6 +359,20 @@ for id_ses, s in enumerate(sesiones, start=1):
     acuerdos.append((id_ses, random.choice(TAREAS), limite.isoformat(), est, s[2]))
 sql.append('INSERT INTO acuerdos (id_sesion, descripcion, fecha_limite, estado, fecha_registro) VALUES')
 sql.append(',\n'.join(fila(x) for x in acuerdos) + ';')
+sql.append('')
+
+# --- Usuarios -----------------------------------------------------------
+# password_hash = '!' no corresponde a ninguna contraseña: nadie puede entrar
+# hasta correr fijar_contrasenas.py. Roles: 1 administrador, 2 recepcion,
+# 3 terapeuta, 4 auditor. Cada terapeuta tiene su usuario (el 12 inactivo).
+usuarios = [('admin', '!', 'Administración ALMA', 'admin@terapia.mx', 1, None, True),
+            ('recepcion', '!', 'Recepción ALMA', 'recepcion@terapia.mx', 2, None, True),
+            ('auditor', '!', 'Auditoría ALMA', 'auditoria@terapia.mx', 4, None, True)]
+for i, t in enumerate(terapeutas, start=1):
+  usuario = sin_acentos(t[0])[0] + sin_acentos(t[1].split()[0]) + str(i)
+  usuarios.append((usuario, '!', t[0] + ' ' + t[1], None, 3, i, t[6] == 'activo'))
+sql.append('INSERT INTO usuarios (nombre_usuario, password_hash, nombre_completo, email, id_rol, id_terapeuta, activo) VALUES')
+sql.append(',\n'.join(fila(u) for u in usuarios) + ';')
 sql.append('')
 
 # La secuencia del código ya avanzó con los 40 pacientes por el DEFAULT,
@@ -312,4 +384,6 @@ with open('03_datos.sql', 'w', encoding='utf-8') as f:
 
 print('03_datos.sql generado:',
       len(terapeutas), 'terapeutas,', len(pacientes), 'pacientes,', len(asignaciones), 'asignaciones,',
-      len(sesiones), 'sesiones,', len(planes), 'planes,', len(objetivos), 'objetivos,', len(avances), 'avances,', len(acuerdos), 'acuerdos')
+      len(sesiones), 'sesiones,', len(actividades), 'actividades,', len(planes), 'planes,', len(objetivos), 'objetivos,',
+      len(avances), 'avances,', len(acuerdos), 'acuerdos,', len(usuarios), 'usuarios')
+print('Usuarios:', ', '.join(u[0] for u in usuarios))

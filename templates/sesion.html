@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sesión {{ Sesion[1] }} de {{ Sesion[14] }} · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+{% include 'navbar.html' %}
+
+<div class="contenido">
+{# Sesion: [0] id, [1] numero, [2] fecha texto, [3] fecha para el input, [4] duracion, [5] modalidad,
+   [6] modalidad texto, [7] motivo, [8] observaciones, [9] proxima accion, [10] estado, [11] estado texto,
+   [12] permite cambios, [13] id paciente, [14] paciente, [15] codigo, [16] terapeuta, [17] id terapeuta #}
+<div class="encabezado">
+  <div>
+    <p class="migas"><a href="/sesiones">Agenda</a> / <a href="/expediente/{{ Sesion[13] }}">{{ Sesion[14] }}</a></p>
+    <h1>Sesión {{ Sesion[1] }} <span class="insignia {{ Sesion[10] }}">{{ Sesion[11] }}</span></h1>
+    <p class="subtitulo">{{ Sesion[2] }} · {{ Sesion[4] }} min · {{ Sesion[6] }} · con {{ Sesion[16] }}</p>
+  </div>
+  {% if Sesion[12] %}
+  <div class="acciones">
+    <form action="/estado_sesion/{{ Sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
+      <input type="hidden" name="regreso" value="/sesion/{{ Sesion[0] }}">
+      <select name="estado">
+        {% for estado in Estados %}
+        <option value="{{ estado[0] }}" {% if estado[0] == Sesion[10] %}selected{% endif %}>{{ estado[1] }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Cambiar estado</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="columnas">
+<section class="panel">
+  <div class="panel-titulo"><h2>Datos de la sesión</h2></div>
+  {% if Sesion[12] %}
+  <form action="/actualizar_sesion" method="POST">
+  <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+  <table class="tabla-form">
+    <tr>
+      <td><label for="fecha_hora">Fecha y hora</label></td>
+      <td><input type="datetime-local" id="fecha_hora" name="fecha_hora" value="{{ Sesion[3] }}" required data-original="{{ Sesion[3] }}"></td>
+    </tr>
+    <tr>
+      <td><label for="duracion_min">Duración (min)</label></td>
+      <td><input type="number" id="duracion_min" name="duracion_min" value="{{ Sesion[4] }}" min="15" max="180" required></td>
+    </tr>
+    <tr>
+      <td><label for="modalidad">Modalidad</label></td>
+      <td>
+        <select id="modalidad" name="modalidad">
+          {% for modalidad in Modalidades %}
+          <option value="{{ modalidad[0] }}" {% if modalidad[0] == Sesion[5] %}selected{% endif %}>{{ modalidad[1] }}</option>
+          {% endfor %}
+        </select>
+      </td>
+    </tr>
+    <tr>
+      <td><label for="motivo">Motivo</label></td>
+      <td><input type="text" id="motivo" name="motivo" value="{{ Sesion[7] or '' }}" maxlength="200"></td>
+    </tr>
+    <tr>
+      <td><label for="observaciones">Observaciones</label></td>
+      <td><textarea id="observaciones" name="observaciones" rows="4">{{ Sesion[8] or '' }}</textarea></td>
+    </tr>
+    <tr>
+      <td><label for="proxima_accion">Próxima acción</label></td>
+      <td><input type="text" id="proxima_accion" name="proxima_accion" value="{{ Sesion[9] or '' }}" maxlength="300"></td>
+    </tr>
+    <tr>
+      <td></td>
+      <td><button type="submit">Guardar cambios</button></td>
+    </tr>
+  </table>
+  </form>
+  {% else %}
+  <p class="nota">La sesión está cerrada: sus datos ya no se pueden modificar.</p>
+  <table class="tabla-form">
+    <tr><td>Motivo</td><td>{{ Sesion[7] or '-' }}</td></tr>
+    <tr><td>Observaciones</td><td>{{ Sesion[8] or '-' }}</td></tr>
+    <tr><td>Próxima acción</td><td>{{ Sesion[9] or '-' }}</td></tr>
+  </table>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-titulo"><h2>Actividades</h2></div>
+  {% if not Actividades %}
+  <p class="vacio">No hay actividades registradas.</p>
+  {% else %}
+  <table class="lista">
+    {% for actividad in Actividades %}
+    <tr>
+      <td>{{ actividad[1] }}<br><span class="nota">{{ actividad[2] or '' }}</span></td>
+      <td class="sin-salto">{% if actividad[3] %}{{ actividad[3] }} min{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if Sesion[10] not in ['cancelada', 'no_asistio'] %}
+  <details class="grupo">
+    <summary>Agregar actividad</summary>
+    <form action="/registra_actividad" method="POST">
+    <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+    <table class="tabla-form">
+      <tr>
+        <td><label for="id_tipo_actividad">Tipo</label></td>
+        <td>
+          <select id="id_tipo_actividad" name="id_tipo_actividad" required>
+            {% for tipo in Tipos %}
+            <option value="{{ tipo[0] }}">{{ tipo[1] }}</option>
+            {% endfor %}
+          </select>
+        </td>
+      </tr>
+      <tr>
+        <td><label for="descripcion">Descripción</label></td>
+        <td><input type="text" id="descripcion" name="descripcion" maxlength="300"></td>
+      </tr>
+      <tr>
+        <td><label for="duracion_actividad">Minutos</label></td>
+        <td><input type="number" id="duracion_actividad" name="duracion_min" min="1" max="180" class="corto"></td>
+      </tr>
+      <tr>
+        <td></td>
+        <td><button type="submit">Agregar</button></td>
+      </tr>
+    </table>
+    </form>
+  </details>
+  {% endif %}
+</section>
+</div>
+
+<div class="columnas">
+<section class="panel">
+  <div class="panel-titulo"><h2>Notas de la sesión</h2><span class="nota">MongoDB · notas_sesion</span></div>
+  {% if Notas == None %}
+  <p class="vacio">MongoDB no está disponible en este momento: las notas no se pueden leer ni guardar.</p>
+  {% else %}
+  {% if not Notas %}
+  <p class="vacio">Todavía no hay notas.</p>
+  {% endif %}
+  {% for nota in Notas %}
+  <div class="nota-sesion">
+    <p>{{ nota.texto }}</p>
+    <span class="nota">{{ nota.autor }} · {{ nota.fecha.strftime('%d/%m/%Y %H:%M') }}</span>
+  </div>
+  {% endfor %}
+  <form action="/registra_nota" method="POST">
+    <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+    <textarea name="texto" rows="3" required placeholder="Escribe una nota"></textarea>
+    <p><button type="submit">Guardar nota</button></p>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-titulo"><h2>Historial de estados</h2></div>
+  {% if not Historial %}
+  <p class="vacio">El estado no ha cambiado desde que se programó.</p>
+  {% else %}
+  <table class="lista">
+    {% for cambio in Historial %}
+    <tr>
+      <td class="sin-salto nota">{{ cambio[0] }}</td>
+      <td>{{ cambio[1] }} → {{ cambio[2] }}</td>
+      <td class="nota">{{ cambio[3] or '' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+</div>
+
+{% include 'footer.html' %}
+</div>
+</body>
+</html>

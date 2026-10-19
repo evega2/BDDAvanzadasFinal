@@ -1,100 +1,150 @@
-# ALMA - Seguimiento terapéutico (Proyecto Final, Parcial 2)
+# ALMA - Seguimiento terapéutico (Proyecto Final)
 
-Aplicación Flask + PostgreSQL con el mismo estilo de App06: stored procedures con refcursor,
-`conectar()`, plantillas Jinja con `navbar.html` incluida y estilos en `static/css/estilo.css`.
+Aplicación Flask + PostgreSQL (+ MongoDB para las notas de sesión) con el estilo de clase:
+stored procedures con refcursor, `conectar()`, plantillas Jinja y estilos en `static/css/estilo.css`.
 
 ## Estructura
 
 ```
 ProyectoFinal/
-├── app.py                     rutas de Flask
+├── app.py                     rutas de Flask, login, roles y manejo de errores
+├── fijar_contrasenas.py       guarda el hash de la contraseña de los usuarios
+├── alma.env.ejemplo           variables de entorno (copiar como alma.env)
 ├── sql/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
-│   ├── 02_tablas.sql          24 tablas: 12 principales, 10 catálogos y 2 de fechas en español
+│   ├── 02_tablas.sql          21 tablas e índices
 │   ├── 03_datos.sql           datos ficticios (generados)
-│   ├── 04_procedimientos.sql  2 funciones, 6 vistas y 48 stored procedures
+│   ├── 04_procedimientos.sql  4 funciones, 6 vistas de pendientes y 68 stored procedures
+│   ├── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
+│   ├── 06_triggers.sql        7 triggers: bitácora, bloqueo de sesión cerrada, historial
 │   └── generar_datos.py       vuelve a generar 03_datos.sql
-├── templates/                 14 plantillas (cada una trae su barra de navegación y su pie)
-└── static/css/estilo.css
+├── templates/                 26 plantillas (navbar.html, mensajes.html y footer.html se incluyen)
+└── static/
+    ├── css/estilo.css
+    └── js/validaciones.js
 ```
+
+## Usuarios y roles
+
+| Rol | Usuario de prueba | Puede |
+|---|---|---|
+| administrador | `admin` | todo |
+| recepcion | `recepcion` | pacientes, casos, agenda y ver terapeutas; no ve la parte clínica ni cierra sesiones |
+| terapeuta | `preyes1`, `sgarcia2`, ... | solo sus pacientes, casos, planes y sesiones |
+| auditor | `auditor` | consultas y bitácora |
+
+Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contrasenas.py`.
 
 ## Instalación en la VM
 
-1. Sube `ProyectoFinal.tar.gz` con UPLOAD FILE del SSH-in-browser (queda en `~`) y extráelo
-   en `~/Proyectos`:
+1. Sube `ProyectoFinal.tar.gz` con UPLOAD FILE del SSH-in-browser y extráelo en `~/Proyectos`:
 
    ```bash
    mv ~/ProyectoFinal.tar.gz ~/Proyectos/
    cd ~/Proyectos
    tar -xzf ProyectoFinal.tar.gz
-   ls ProyectoFinal
    ```
 
-2. Crea el rol y la base (una sola vez, como superusuario). Se usa `<` y no `-f` porque el
-   usuario postgres no puede leer archivos de tu home:
+2. Instala la librería de MongoDB para Python (Flask y psycopg ya los tienes):
 
    ```bash
-   cd ~/Proyectos/ProyectoFinal/sql
-   sudo -u postgres psql < 01_crear_bd.sql
+   pip3 install pymongo
    ```
 
-3. Crea las tablas, carga los datos y los procedimientos, en ese orden:
-
-   ```bash
-   psql -U terapia_user -d terapia -f 02_tablas.sql
-   psql -U terapia_user -d terapia -f 03_datos.sql
-   psql -U terapia_user -d terapia -f 04_procedimientos.sql
-   ```
-
-   La contraseña es `terapia2026` (está en `01_crear_bd.sql` y en `app.py`; si la cambias,
-   cámbiala en los dos). Si `psql` dice `Peer authentication failed`, agrega `-h localhost`.
-
-4. Prueba un procedimiento en psql:
-
-   ```sql
-   BEGIN;
-   CALL sp_pendsesiones(NULL);
-   FETCH ALL FROM cursor_pendsesiones;
-   COMMIT;
-   ```
-
-5. Arranca la aplicación:
+3. Crea tu archivo de variables y cárgalo. Elige una contraseña nueva para la base
+   (`terapia2026` ya quedó publicada en el historial de git) y genera la `SECRET_KEY`:
 
    ```bash
    cd ~/Proyectos/ProyectoFinal
+   cp alma.env.ejemplo alma.env
+   python3 -c "import secrets; print(secrets.token_hex(32))"
+   nano alma.env
+   source alma.env
+   ```
+
+   `source alma.env` se repite cada vez que abres una terminal nueva.
+
+4. Crea el rol y la base. La contraseña sale de la variable, no está escrita en ningún archivo:
+
+   ```bash
+   cd ~/Proyectos/ProyectoFinal/sql
+   sudo -u postgres psql -v clave="$DB_PASSWORD" < 01_crear_bd.sql
+   ```
+
+5. Carga los scripts en este orden (los triggers van al final para que la carga de datos no
+   llene la bitácora):
+
+   ```bash
+   export PGPASSWORD=$DB_PASSWORD
+   psql -U terapia_user -d terapia -f 02_tablas.sql
+   psql -U terapia_user -d terapia -f 03_datos.sql
+   psql -U terapia_user -d terapia -f 04_procedimientos.sql
+   psql -U terapia_user -d terapia -f 05_vistas.sql
+   psql -U terapia_user -d terapia -f 06_triggers.sql
+   ```
+
+6. Fija las contraseñas de los usuarios (pide la contraseña sin mostrarla):
+
+   ```bash
+   cd ~/Proyectos/ProyectoFinal
+   python3 fijar_contrasenas.py            # todos los usuarios
+   python3 fijar_contrasenas.py admin      # solo uno
+   ```
+
+7. Arranca la aplicación:
+
+   ```bash
    export FLASK_APP=app.py
    flask run --host=0.0.0.0
    ```
 
-   y abre `http://<IP externa de la VM>:5000`.
+   y abre `http://<IP externa de la VM>:5000`. Si falta `DB_PASSWORD` o `SECRET_KEY`, Flask no
+   arranca (`KeyError`): te faltó `source alma.env`.
 
-## Actualizar una instalación anterior
+## Pasar de la versión anterior
 
-Esta versión cambia las tablas (la tabla `etiquetas` se reemplazó por un catálogo por cada
-estado, y se agregaron `roles`, `usuarios` y `actividades_sesion`), así que la base se vuelve a
-crear: sube el nuevo `ProyectoFinal.tar.gz`, extráelo encima del anterior y sigue los pasos de
-[Volver a empezar con la base limpia](#volver-a-empezar-con-la-base-limpia). Si en tu VM sobra la
-carpeta vieja, borra también `templates/navbar.html` y `templates/footer.html` (ya no se usan).
-
-Después reinicia Flask (Ctrl+C y `flask run --host=0.0.0.0`): sin reiniciar, Flask sigue usando
-las plantillas viejas.
-
-## Volver a empezar con la base limpia
-
-`03_datos.sql` no trae los id: los asigna `IDENTITY`, así que solo funciona en una base vacía.
+Las tablas cambiaron (21 en lugar de 13), así que hay que recrear la base:
 
 ```bash
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"
 ```
 
-y repite los pasos 2 y 3. Para otros datos, cambia `random.seed(2026)` en
-`generar_datos.py` y corre `python3 generar_datos.py` dentro de `sql/`.
+y repetir los pasos 3 a 6. Borra también la carpeta vieja del proyecto antes de extraer la nueva.
 
-## Alcance de esta entrega
+## MongoDB
 
-Incluido: pacientes (alta, edición, borrado protegido, expediente), terapeutas, asignaciones,
-planes, objetivos con avance, acuerdos de sesión, sesiones con cambio de estado y bloqueo de sesiones cerradas, y
-la detección de pendientes en la página principal.
+Las notas de sesión se guardan en la colección `notas_sesion` de la base `MONGO_DB`. Si MongoDB
+no está corriendo, la aplicación funciona igual y el detalle de la sesión avisa que las notas no
+están disponibles. Para revisar las notas:
 
-Fuera de esta entrega (aún no se ve en clase): MongoDB (cuestionarios, bitácoras, notas y
-resúmenes), inicio de sesión y roles, cifrado, triggers de auditoría y gráficas con Highcharts.
+```bash
+mongosh terapia --eval "db.notas_sesion.find().sort({fecha: -1}).limit(5)"
+```
+
+## Cambiar la contraseña de la base
+
+Si la base ya existe y solo quieres cambiar la contraseña publicada:
+
+```bash
+sudo -u postgres psql -c "ALTER ROLE terapia_user WITH PASSWORD 'nueva-contrasena'"
+```
+
+y pon la misma en `DB_PASSWORD` dentro de `alma.env`. Borrar la contraseña del historial de git
+no basta: cualquiera que ya clonó el repositorio la tiene, por eso hay que cambiarla.
+
+## Cloud SQL (pendiente)
+
+1. En la consola de GCP crea una instancia de Cloud SQL para PostgreSQL 16 en la misma región
+   que la VM.
+2. En la instancia: crea el usuario `terapia_user` (con contraseña nueva) y la base `terapia`.
+3. En Conexiones > Redes, autoriza la IP externa de la VM (o usa IP privada en la misma VPC).
+4. Desde la VM carga los scripts 02 a 06 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
+   (el 01 no se usa: el usuario y la base se crean en la consola).
+5. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL y vuelve a correr `fijar_contrasenas.py`.
+
+## Volver a generar los datos
+
+`03_datos.sql` no trae los id: los asigna `IDENTITY`, así que solo funciona en una base vacía.
+Para otros datos, cambia `random.seed(2026)` en `generar_datos.py` y corre
+`python3 generar_datos.py` dentro de `sql/`. Las fechas se calculan a partir del día en que se
+genera el archivo.

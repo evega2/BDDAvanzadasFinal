@@ -1,62 +1,316 @@
-from flask import Flask, request, render_template, redirect, url_for
+from flask import Flask, request, render_template, redirect, url_for, session, flash
+from werkzeug.security import generate_password_hash, check_password_hash
+from functools import wraps
+from datetime import date, datetime
+import os
+import re
 import psycopg
+from psycopg import errors
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
-# configuracion de base de datos
-DB_HOST = 'localhost'
-DB_USER = 'terapia_user'
-DB_PASSWORD = 'terapia2026'
-DB_NAME = 'terapia'
+# configuracion: todo sale de variables de entorno (ver alma.env.ejemplo).
+# DB_PASSWORD y SECRET_KEY no tienen valor por defecto: si faltan, la app no arranca.
+DB_HOST = os.environ.get('DB_HOST', 'localhost')
+DB_NAME = os.environ.get('DB_NAME', 'terapia')
+DB_USER = os.environ.get('DB_USER', 'terapia_user')
+DB_PASSWORD = os.environ['DB_PASSWORD']
+app.secret_key = os.environ['SECRET_KEY']
+
+MONGO_URI = os.environ.get('MONGO_URI', 'mongodb://localhost:27017')
+MONGO_DB = os.environ.get('MONGO_DB', 'terapia')
+
+# El cliente de MongoDB no se conecta hasta la primera operacion.
+# Con un timeout corto, si Mongo no esta prendido la pagina sigue funcionando sin notas.
+mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=1500)
 
 
 def conectar():
-  return psycopg.connect(
+  conexion = psycopg.connect(
     host=DB_HOST,
     dbname=DB_NAME,
     user=DB_USER,
     password=DB_PASSWORD
   )
+  # Los triggers de bitacora leen este valor para saber que usuario hizo el cambio
+  if 'id_usuario' in session:
+    cur = conexion.cursor()
+    cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id_usuario']),))
+    cur.close()
+  return conexion
+
+
+# =====================================================================
+# Inicio de sesion, roles y manejo de errores
+# =====================================================================
+
+# Decorador: la ruta exige haber iniciado sesion y, si se dan roles, tener uno de ellos.
+#   @requiere()                                  cualquier usuario con sesion
+#   @requiere('administrador', 'recepcion')      solo esos roles
+def requiere(*roles):
+  def decorador(funcion):
+    @wraps(funcion)
+    def envoltura(*args, **kwargs):
+      if 'id_usuario' not in session:
+        flash('Inicia sesión para continuar.', 'aviso')
+        return redirect(url_for('login', siguiente=request.path))
+      if roles and session['rol'] not in roles:
+        flash('Tu usuario no tiene acceso a esa sección.', 'error')
+        return redirect(url_for('principal'))
+      return funcion(*args, **kwargs)
+    return envoltura
+  return decorador
+
+
+# Un terapeuta solo ve lo suyo: los SP reciben su id. Los demas roles mandan NULL (todo).
+def filtro_terapeuta():
+  if session.get('rol') == 'terapeuta':
+    return session['id_terapeuta']
+  return None
+
+
+def puede_ver_paciente(id_paciente):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_puede_ver_paciente(%s, %s)", (filtro_terapeuta(), id_paciente))
+  permitido = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return permitido
+
+
+# Mensajes para las restricciones UNIQUE de las tablas
+MENSAJES_UNICOS = {
+  'uq_terapeutas_cedula': 'Ya hay un terapeuta con esa cédula profesional.',
+  'uq_terapeutas_email': 'Ya hay un terapeuta con ese email.',
+  'uq_usuarios_nombre': 'Ese nombre de usuario ya existe.',
+  'uq_usuarios_email': 'Ya hay un usuario con ese email.',
+  'uq_asignacion_activa': 'El paciente ya tiene un caso activo.',
+  'uq_plan_vigente': 'Este caso ya tiene un plan vigente.',
+}
+
+
+# Ejecuta un CALL que modifica datos dentro de una transaccion.
+# Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION o se viola una
+# restriccion, hace rollback (no queda nada a medias) y muestra el error con flash.
+def ejecutar(sql, parametros, mensaje_exito):
+  conexion = conectar()
+  cur = conexion.cursor()
+  try:
+    cur.execute(sql, parametros)
+    conexion.commit()
+    flash(mensaje_exito, 'exito')
+    return True
+  except errors.RaiseException as e:
+    conexion.rollback()
+    flash(e.diag.message_primary, 'error')
+  except errors.UniqueViolation as e:
+    conexion.rollback()
+    flash(MENSAJES_UNICOS.get(e.diag.constraint_name, 'Ya existe un registro con esos datos.'), 'error')
+  except errors.CheckViolation as e:
+    conexion.rollback()
+    flash('Algún dato está fuera del rango permitido (' + str(e.diag.constraint_name) + ').', 'error')
+  except psycopg.Error as e:
+    conexion.rollback()
+    flash('No se pudo guardar: ' + str(e.diag.message_primary), 'error')
+  finally:
+    cur.close()
+    conexion.close()
+  return False
+
+
+# Si PostgreSQL no responde, se muestra una pagina de error en lugar del error de Python
+@app.errorhandler(psycopg.OperationalError)
+def error_conexion(e):
+  return render_template('error.html', Titulo='Sin conexión con la base de datos',
+                         Mensaje='Revisa que PostgreSQL esté encendido y que las variables DB_* sean correctas.'), 503
+
+
+@app.errorhandler(404)
+def no_encontrado(e):
+  return render_template('error.html', Titulo='Página no encontrada',
+                         Mensaje='La dirección no existe o el registro fue eliminado.'), 404
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+  if request.method == 'GET':
+    return render_template('login.html', Usuario='')
+
+  usuario = request.form['usuario'].strip()
+  contrasena = request.form['contrasena']
+
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_login(%s, NULL)", (usuario,))
+  cur.execute("FETCH ALL FROM cursor_login")
+  Datos = cur.fetchone()
+
+  # Datos: [0] id, [1] hash, [2] nombre, [3] rol, [4] id_terapeuta, [5] activo
+  valido = False
+  if Datos and Datos[5]:
+    try:
+      valido = check_password_hash(Datos[1], contrasena)
+    except ValueError:
+      # el hash '!' de los datos de prueba no es valido: nadie entra hasta fijar una contraseña
+      valido = False
+
+  if not valido:
+    cur.close()
+    conexion.close()
+    flash('Usuario o contraseña incorrectos, o el usuario está desactivado.', 'error')
+    return render_template('login.html', Usuario=usuario)
+
+  session.clear()
+  session['id_usuario'] = Datos[0]
+  session['usuario'] = usuario
+  session['nombre'] = Datos[2]
+  session['rol'] = Datos[3]
+  session['id_terapeuta'] = Datos[4]
+
+  cur.execute("CALL sp_registraacceso(%s, 'LOGIN')", (Datos[0],))
+  conexion.commit()
+  cur.close()
+  conexion.close()
+
+  siguiente = request.args.get('siguiente', '')
+  if siguiente.startswith('/') and not siguiente.startswith('//'):
+    return redirect(siguiente)
+  return redirect(url_for('principal'))
+
+
+@app.route('/logout', methods=['POST'])
+def logout():
+  if 'id_usuario' in session:
+    conexion = conectar()
+    cur = conexion.cursor()
+    cur.execute("CALL sp_registraacceso(%s, 'LOGOUT')", (session['id_usuario'],))
+    conexion.commit()
+    cur.close()
+    conexion.close()
+  session.clear()
+  flash('Sesión cerrada.', 'exito')
+  return redirect(url_for('login'))
+
+
+@app.route('/contrasena', methods=['GET', 'POST'])
+@requiere()
+def contrasena():
+  if request.method == 'GET':
+    return render_template('contrasena.html')
+
+  actual = request.form['actual']
+  nueva = request.form['nueva']
+  confirmacion = request.form['confirmacion']
+
+  if len(nueva) < 8:
+    flash('La nueva contraseña debe tener al menos 8 caracteres.', 'error')
+    return redirect(url_for('contrasena'))
+  if nueva != confirmacion:
+    flash('La confirmación no coincide con la nueva contraseña.', 'error')
+    return redirect(url_for('contrasena'))
+
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_login(%s, NULL)", (session['usuario'],))
+  cur.execute("FETCH ALL FROM cursor_login")
+  Datos = cur.fetchone()
+  cur.close()
+  conexion.close()
+
+  if not check_password_hash(Datos[1], actual):
+    flash('La contraseña actual no es correcta.', 'error')
+    return redirect(url_for('contrasena'))
+
+  ejecutar("CALL sp_cambiacontrasena(%s, %s)", (session['usuario'], generate_password_hash(nueva)),
+           'Contraseña actualizada.')
+  return redirect(url_for('principal'))
+
+
+# =====================================================================
+# Validaciones del lado del servidor (el navegador tambien valida con
+# static/js/validaciones.js, pero eso se puede saltar)
+# =====================================================================
+PATRON_TELEFONO = re.compile(r'^[0-9 +()\-]{7,20}$')
+PATRON_EMAIL = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+def validar_contacto(errores, email, telefono, tel_emergencia=None):
+  if email and not PATRON_EMAIL.match(email):
+    errores.append('El email no tiene un formato válido.')
+  if telefono and not PATRON_TELEFONO.match(telefono):
+    errores.append('El teléfono solo puede tener dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).')
+  if tel_emergencia and not PATRON_TELEFONO.match(tel_emergencia):
+    errores.append('El teléfono de emergencia no tiene un formato válido.')
+
+
+def validar_paciente(formulario):
+  errores = []
+  if not formulario['nombres'].strip() or not formulario['apellidos'].strip():
+    errores.append('Nombres y apellidos son obligatorios.')
+  try:
+    nacimiento = date.fromisoformat(formulario['fecha_nacimiento'])
+    if nacimiento > date.today():
+      errores.append('La fecha de nacimiento no puede ser futura.')
+    elif nacimiento.year < date.today().year - 120:
+      errores.append('Revisa la fecha de nacimiento.')
+  except ValueError:
+    errores.append('La fecha de nacimiento no es válida.')
+  validar_contacto(errores, formulario['email'], formulario['telefono'], formulario['telefono_emergencia'])
+  return errores
+
+
+def mostrar_errores(errores):
+  for error in errores:
+    flash(error, 'error')
 
 
 # =====================================================================
 # Inicio: indicadores, proximas sesiones y pendientes
 # =====================================================================
 @app.route('/')
+@requiere()
 def principal():
+  # El auditor no trabaja con pacientes: su pagina de entrada son las consultas
+  if session['rol'] == 'auditor':
+    return redirect(url_for('consultas'))
+
+  terapeuta = filtro_terapeuta()
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_resumeninicio(NULL)")
+  cur.execute("CALL sp_resumeninicio(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_inicio")
   Resumen = cur.fetchone()
 
-  cur.execute("CALL sp_proximassesiones(NULL)")
+  cur.execute("CALL sp_proximassesiones(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_proximas")
   Proximas = cur.fetchall()
 
   # Un SP por cada tipo de pendiente
-  cur.execute("CALL sp_pendsesiones(NULL)")
+  cur.execute("CALL sp_pendsesiones(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendsesiones")
   PendSesiones = cur.fetchall()
 
-  cur.execute("CALL sp_pendsinsesion(NULL)")
+  cur.execute("CALL sp_pendsinsesion(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendsinsesion")
   PendSinSesion = cur.fetchall()
 
-  cur.execute("CALL sp_pendacuerdos(NULL)")
+  cur.execute("CALL sp_pendacuerdos(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendacuerdos")
   PendAcuerdos = cur.fetchall()
 
-  cur.execute("CALL sp_pendsinplan(NULL)")
+  cur.execute("CALL sp_pendsinplan(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendsinplan")
   PendSinPlan = cur.fetchall()
 
-  cur.execute("CALL sp_pendplanes(NULL)")
+  cur.execute("CALL sp_pendplanes(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendplanes")
   PendPlanes = cur.fetchall()
 
-  cur.execute("CALL sp_pendobjetivos(NULL)")
+  cur.execute("CALL sp_pendobjetivos(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendobjetivos")
   PendObjetivos = cur.fetchall()
 
@@ -73,66 +327,70 @@ def principal():
 # Pacientes
 # =====================================================================
 
-# Obtener pacientes
+# Lista de pacientes con busqueda por nombre o codigo y filtro por estado
 @app.route('/pacientes')
+@requiere('administrador', 'recepcion', 'terapeuta')
 def pacientes():
+  busqueda = request.args.get('q', '').strip()
+  estado = request.args.get('estado', '')
+
   conexion = conectar()
-  # construimos un cursor
   cur = conexion.cursor()
 
-  # Ejecutamos el Stored Procedure
-  cur.execute("CALL sp_obtenerpacientes(NULL)")
-
-  # Recuperamos los datos con el refcursor
+  cur.execute("CALL sp_obtenerpacientes(%s, %s, %s, NULL)",
+              (filtro_terapeuta(), busqueda or None, estado or None))
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
   # Total de pacientes con el parametro OUT del SP
-  cur.execute("CALL sp_cuentapacientes(NULL)")
+  cur.execute("CALL sp_cuentapacientes(%s, NULL)", (filtro_terapeuta(),))
   Total = cur.fetchone()
 
-  # Cerramos cursor y conexion
   cur.close()
   conexion.close()
 
-  return render_template('registros.html', Pacientes=Pacientes, Total=Total)
+  return render_template('registros.html', Pacientes=Pacientes, Total=Total,
+                         Busqueda=busqueda, Estado=estado)
 
 
 # Formulario para registrar un paciente
 @app.route('/insertar')
+@requiere('administrador', 'recepcion')
 def insertar():
-  return render_template('insertar.html')
+  return render_template('insertar.html', Datos={})
 
 
 @app.route('/registra', methods=['POST'])
+@requiere('administrador', 'recepcion')
 def registra():
-  nombres = request.form['nombres']
-  apellidos = request.form['apellidos']
+  errores = validar_paciente(request.form)
+  if errores:
+    mostrar_errores(errores)
+    return render_template('insertar.html', Datos=request.form)
+
+  nombres = request.form['nombres'].strip()
+  apellidos = request.form['apellidos'].strip()
   fecha_n = request.form['fecha_nacimiento']
   genero = request.form['genero'] or None
-  mail = request.form['email'] or None
-  tel = request.form['telefono'] or None
-  dir = request.form['direccion'] or None
-  contacto = request.form['contacto_emergencia'] or None
-  tel_emerg = request.form['telefono_emergencia'] or None
+  mail = request.form['email'].strip() or None
+  tel = request.form['telefono'].strip() or None
+  dir = request.form['direccion'].strip() or None
+  contacto = request.form['contacto_emergencia'].strip() or None
+  tel_emerg = request.form['telefono_emergencia'].strip() or None
   # el checkbox manda 'true' si se marcó; si no, llega el campo oculto con 'false'
   anonimo = request.form['acepta_anonimo']
 
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, anonimo))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
-  return redirect(url_for('pacientes'))
+  if ejecutar("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, anonimo),
+              'Paciente registrado.'):
+    return redirect(url_for('pacientes'))
+  # si el SP rechazo el registro (por ejemplo, un duplicado) se regresa al formulario con los datos
+  return render_template('insertar.html', Datos=request.form)
 
 
 # Carga un paciente en el formulario de edicion
 @app.route('/editar/<int:id_paciente>', methods=['GET'])
+@requiere('administrador', 'recepcion')
 def editar(id_paciente):
   conexion = conectar()
   cur = conexion.cursor()
@@ -144,64 +402,74 @@ def editar(id_paciente):
   cur.close()
   conexion.close()
 
+  if Paciente is None:
+    return no_encontrado(None)
   return render_template('actualizar.html', Paciente=Paciente)
 
 
 @app.route('/actualizar', methods=['POST'])
+@requiere('administrador', 'recepcion')
 def actualizar():
   id_paciente = request.form['id_paciente']
-  nombres = request.form['nombres']
-  apellidos = request.form['apellidos']
+
+  errores = validar_paciente(request.form)
+  if errores:
+    mostrar_errores(errores)
+    return redirect(url_for('editar', id_paciente=id_paciente))
+
+  nombres = request.form['nombres'].strip()
+  apellidos = request.form['apellidos'].strip()
   fecha_n = request.form['fecha_nacimiento']
   genero = request.form['genero'] or None
-  mail = request.form['email'] or None
-  tel = request.form['telefono'] or None
-  dir = request.form['direccion'] or None
-  contacto = request.form['contacto_emergencia'] or None
-  tel_emerg = request.form['telefono_emergencia'] or None
+  mail = request.form['email'].strip() or None
+  tel = request.form['telefono'].strip() or None
+  dir = request.form['direccion'].strip() or None
+  contacto = request.form['contacto_emergencia'].strip() or None
+  tel_emerg = request.form['telefono_emergencia'].strip() or None
   estado = request.form['estado']
 
-  conexion = conectar()
-  cur = conexion.cursor()
-  cur.execute(
-      """
-      CALL sp_actualizapaciente(
-          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
-      )
-      """,
-      (id_paciente, nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, estado)
-  )
-  conexion.commit()
-  cur.close()
-  conexion.close()
+  if ejecutar("CALL sp_actualizapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (id_paciente, nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, estado),
+              'Datos del paciente actualizados.'):
+    return redirect(url_for('expediente', id_paciente=id_paciente))
+  return redirect(url_for('editar', id_paciente=id_paciente))
 
+
+# Baja logica: el paciente queda inactivo y su expediente se conserva
+@app.route('/baja_paciente/<int:id_paciente>', methods=['POST'])
+@requiere('administrador', 'recepcion')
+def baja_paciente(id_paciente):
+  ejecutar("CALL sp_bajapaciente(%s)", (id_paciente,), 'Paciente dado de baja.')
   return redirect(url_for('pacientes'))
 
 
-@app.route('/borrar/<int:id_paciente>', methods=['POST'])
-def borrar(id_paciente):
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_borrapaciente(%s)", (id_paciente,))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
+@app.route('/reactivar_paciente/<int:id_paciente>', methods=['POST'])
+@requiere('administrador', 'recepcion')
+def reactivar_paciente(id_paciente):
+  ejecutar("CALL sp_reactivapaciente(%s)", (id_paciente,), 'Paciente reactivado.')
   return redirect(url_for('pacientes'))
 
 
 # Expediente: resumen, objetivos del plan vigente, acuerdos e historial de sesiones.
 # Son varios SP en la misma conexion; cada uno abre su propio cursor.
 @app.route('/expediente/<int:id_paciente>')
+@requiere('administrador', 'recepcion', 'terapeuta')
 def expediente(id_paciente):
+  if not puede_ver_paciente(id_paciente):
+    flash('Ese paciente no está en tus casos activos.', 'error')
+    return redirect(url_for('pacientes'))
+
   conexion = conectar()
   cur = conexion.cursor()
 
   cur.execute("CALL sp_resumenpaciente(%s, NULL)", (id_paciente,))
   cur.execute("FETCH ALL FROM cursor_resumen")
   Resumen = cur.fetchone()
+
+  if Resumen is None:
+    cur.close()
+    conexion.close()
+    return no_encontrado(None)
 
   cur.execute("CALL sp_objetivospaciente(%s, NULL)", (id_paciente,))
   cur.execute("FETCH ALL FROM cursor_objetivos")
@@ -235,57 +503,41 @@ def expediente(id_paciente):
 
 # Registra una nueva medicion de un objetivo desde el expediente
 @app.route('/avance_objetivo/<int:id_objetivo>', methods=['POST'])
+@requiere('administrador', 'terapeuta')
 def avance_objetivo(id_objetivo):
   valor = request.form['valor_actual']
   id_paciente = request.form['id_paciente']
 
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_actualizaobjetivo(%s, %s)", (id_objetivo, valor))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
+  if puede_ver_paciente(id_paciente):
+    ejecutar("CALL sp_actualizaobjetivo(%s, %s)", (id_objetivo, valor), 'Medición registrada.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Agrega un acuerdo (tarea) a una sesion cerrada del paciente
 @app.route('/registra_acuerdo', methods=['POST'])
+@requiere('administrador', 'terapeuta')
 def registra_acuerdo():
   id_paciente = request.form['id_paciente']
   id_sesion = request.form['id_sesion']
-  descripcion = request.form['descripcion']
+  descripcion = request.form['descripcion'].strip()
   fecha_limite = request.form['fecha_limite'] or None
 
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_insertaacuerdo(%s, %s, %s)", (id_sesion, descripcion, fecha_limite))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
+  if not descripcion:
+    flash('Escribe el acuerdo.', 'error')
+  elif puede_ver_paciente(id_paciente):
+    ejecutar("CALL sp_insertaacuerdo(%s, %s, %s)", (id_sesion, descripcion, fecha_limite), 'Acuerdo agregado.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Marca un acuerdo como cumplido o cancelado
 @app.route('/estado_acuerdo/<int:id_acuerdo>', methods=['POST'])
+@requiere('administrador', 'terapeuta')
 def estado_acuerdo(id_acuerdo):
   id_paciente = request.form['id_paciente']
   estado = request.form['estado']
 
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_actualizaacuerdo(%s, %s)", (id_acuerdo, estado))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
+  if puede_ver_paciente(id_paciente):
+    ejecutar("CALL sp_actualizaacuerdo(%s, %s)", (id_acuerdo, estado), 'Acuerdo actualizado.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
@@ -293,6 +545,7 @@ def estado_acuerdo(id_acuerdo):
 # Terapeutas
 # =====================================================================
 @app.route('/terapeutas')
+@requiere('administrador', 'recepcion')
 def terapeutas():
   conexion = conectar()
   cur = conexion.cursor()
@@ -310,62 +563,160 @@ def terapeutas():
   return render_template('terapeutas.html', Terapeutas=Terapeutas, Total=Total)
 
 
-# El formulario necesita la lista de areas para el <select>
-@app.route('/insertar_terapeuta')
-def insertar_terapeuta():
+# Ficha del terapeuta con sus casos activos
+@app.route('/terapeuta/<int:id_terapeuta>')
+@requiere('administrador', 'recepcion')
+def terapeuta(id_terapeuta):
   conexion = conectar()
   cur = conexion.cursor()
 
+  cur.execute("CALL sp_obtenerterapeuta(%s, NULL)", (id_terapeuta,))
+  cur.execute("FETCH ALL FROM cursor_terapeuta")
+  Terapeuta = cur.fetchone()
+
+  cur.execute("CALL sp_casosterapeuta(%s, NULL)", (id_terapeuta,))
+  cur.execute("FETCH ALL FROM cursor_casosterapeuta")
+  Casos = cur.fetchall()
+
+  cur.close()
+  conexion.close()
+
+  if Terapeuta is None:
+    return no_encontrado(None)
+  return render_template('terapeuta.html', Terapeuta=Terapeuta, Casos=Casos)
+
+
+def obtener_areas():
+  conexion = conectar()
+  cur = conexion.cursor()
   cur.execute("CALL sp_obtenerareas(NULL)")
   cur.execute("FETCH ALL FROM cursor_areas")
   Areas = cur.fetchall()
-
   cur.close()
   conexion.close()
+  return Areas
 
-  return render_template('insertar_terapeuta.html', Areas=Areas)
+
+def validar_terapeuta(formulario):
+  errores = []
+  if not formulario['nombres'].strip() or not formulario['apellidos'].strip():
+    errores.append('Nombres y apellidos son obligatorios.')
+  if not formulario['cedula_profesional'].strip():
+    errores.append('La cédula profesional es obligatoria.')
+  validar_contacto(errores, formulario['email'], formulario['telefono'])
+  return errores
+
+
+# El formulario necesita la lista de areas para el <select>
+@app.route('/insertar_terapeuta')
+@requiere('administrador')
+def insertar_terapeuta():
+  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos={})
 
 
 @app.route('/registra_terapeuta', methods=['POST'])
+@requiere('administrador')
 def registra_terapeuta():
-  nombres = request.form['nombres']
-  apellidos = request.form['apellidos']
-  cedula = request.form['cedula_profesional']
-  mail = request.form['email'] or None
-  tel = request.form['telefono'] or None
+  errores = validar_terapeuta(request.form)
+
+  # La cuenta de acceso es opcional: si se escribe un usuario, la contraseña es obligatoria
+  usuario = request.form['usuario'].strip() or None
+  hash = None
+  if usuario:
+    if len(request.form['contrasena']) < 8:
+      errores.append('La contraseña del usuario debe tener al menos 8 caracteres.')
+    else:
+      hash = generate_password_hash(request.form['contrasena'])
+
+  if errores:
+    mostrar_errores(errores)
+    return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form)
+
+  nombres = request.form['nombres'].strip()
+  apellidos = request.form['apellidos'].strip()
+  cedula = request.form['cedula_profesional'].strip()
+  mail = request.form['email'].strip() or None
+  tel = request.form['telefono'].strip() or None
   area = request.form['id_area']
 
+  if ejecutar("CALL sp_insertaterapeuta(%s, %s, %s, %s, %s, %s, %s, %s)",
+              (nombres, apellidos, cedula, mail, tel, area, usuario, hash),
+              'Terapeuta registrado.'):
+    return redirect(url_for('terapeutas'))
+  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form)
+
+
+@app.route('/editar_terapeuta/<int:id_terapeuta>')
+@requiere('administrador')
+def editar_terapeuta(id_terapeuta):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_insertaterapeuta(%s, %s, %s, %s, %s, %s)",
-              (nombres, apellidos, cedula, mail, tel, area))
+  cur.execute("CALL sp_obtenerterapeuta(%s, NULL)", (id_terapeuta,))
+  cur.execute("FETCH ALL FROM cursor_terapeuta")
+  Terapeuta = cur.fetchone()
 
-  conexion.commit()
   cur.close()
   conexion.close()
 
-  return redirect(url_for('terapeutas'))
+  if Terapeuta is None:
+    return no_encontrado(None)
+  return render_template('editar_terapeuta.html', Terapeuta=Terapeuta, Areas=obtener_areas())
+
+
+@app.route('/actualizar_terapeuta', methods=['POST'])
+@requiere('administrador')
+def actualizar_terapeuta():
+  id_terapeuta = request.form['id_terapeuta']
+
+  errores = validar_terapeuta(request.form)
+  if errores:
+    mostrar_errores(errores)
+    return redirect(url_for('editar_terapeuta', id_terapeuta=id_terapeuta))
+
+  if ejecutar("CALL sp_actualizaterapeuta(%s, %s, %s, %s, %s, %s, %s)",
+              (id_terapeuta, request.form['nombres'].strip(), request.form['apellidos'].strip(),
+               request.form['cedula_profesional'].strip(), request.form['email'].strip() or None,
+               request.form['telefono'].strip() or None, request.form['id_area']),
+              'Datos del terapeuta actualizados.'):
+    return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
+  return redirect(url_for('editar_terapeuta', id_terapeuta=id_terapeuta))
+
+
+@app.route('/baja_terapeuta/<int:id_terapeuta>', methods=['POST'])
+@requiere('administrador')
+def baja_terapeuta(id_terapeuta):
+  ejecutar("CALL sp_bajaterapeuta(%s)", (id_terapeuta,), 'Terapeuta dado de baja; su usuario quedó desactivado.')
+  return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
+
+
+@app.route('/reactivar_terapeuta/<int:id_terapeuta>', methods=['POST'])
+@requiere('administrador')
+def reactivar_terapeuta(id_terapeuta):
+  ejecutar("CALL sp_reactivaterapeuta(%s)", (id_terapeuta,), 'Terapeuta reactivado.')
+  return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
 
 # =====================================================================
-# Asignaciones terapeuta-paciente
+# Casos (asignaciones terapeuta-paciente)
 # =====================================================================
 @app.route('/asignaciones')
+@requiere('administrador', 'recepcion', 'terapeuta')
 def asignaciones():
+  terapeuta = filtro_terapeuta()
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_casosactivos(NULL)")
+  cur.execute("CALL sp_casosactivos(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_casosactivos")
   Activos = cur.fetchall()
 
-  cur.execute("CALL sp_casoscerrados(NULL)")
+  cur.execute("CALL sp_casoscerrados(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_casoscerrados")
   Cerrados = cur.fetchall()
 
   # sp_cuentacasos devuelve dos parametros OUT: activos y cerrados
-  cur.execute("CALL sp_cuentacasos(NULL, NULL)")
+  cur.execute("CALL sp_cuentacasos(%s, NULL, NULL)", (terapeuta,))
   Total = cur.fetchone()
 
   cur.close()
@@ -376,6 +727,7 @@ def asignaciones():
 
 # El formulario necesita dos listas: pacientes sin asignacion y terapeutas activos
 @app.route('/insertar_asignacion')
+@requiere('administrador', 'recepcion')
 def insertar_asignacion():
   conexion = conectar()
   cur = conexion.cursor()
@@ -395,34 +747,22 @@ def insertar_asignacion():
 
 
 @app.route('/registra_asignacion', methods=['POST'])
+@requiere('administrador', 'recepcion')
 def registra_asignacion():
   id_paciente = request.form['id_paciente']
   id_terapeuta = request.form['id_terapeuta']
-  motivo = request.form['motivo'] or None
+  motivo = request.form['motivo'].strip() or None
 
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_insertaasignacion(%s, %s, %s)", (id_paciente, id_terapeuta, motivo))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
-  return redirect(url_for('asignaciones'))
+  if ejecutar("CALL sp_insertaasignacion(%s, %s, %s)", (id_paciente, id_terapeuta, motivo), 'Caso abierto.'):
+    return redirect(url_for('asignaciones'))
+  return redirect(url_for('insertar_asignacion'))
 
 
 @app.route('/finalizar_asignacion/<int:id_asignacion>', methods=['POST'])
+@requiere('administrador', 'recepcion')
 def finalizar_asignacion(id_asignacion):
-  conexion = conectar()
-  cur = conexion.cursor()
-
-  cur.execute("CALL sp_finalizaasignacion(%s)", (id_asignacion,))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
+  ejecutar("CALL sp_finalizaasignacion(%s)", (id_asignacion,),
+           'Caso cerrado: se cerró su plan y se cancelaron sus sesiones futuras.')
   return redirect(url_for('asignaciones'))
 
 
@@ -430,15 +770,17 @@ def finalizar_asignacion(id_asignacion):
 # Planes terapeuticos y objetivos
 # =====================================================================
 @app.route('/planes')
+@requiere('administrador', 'terapeuta')
 def planes():
+  terapeuta = filtro_terapeuta()
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerplanes(NULL)")
+  cur.execute("CALL sp_obtenerplanes(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_planes")
   Planes = cur.fetchall()
 
-  cur.execute("CALL sp_cuentaplanesvigentes(NULL)")
+  cur.execute("CALL sp_cuentaplanesvigentes(%s, NULL)", (terapeuta,))
   Total = cur.fetchone()
 
   cur.close()
@@ -448,11 +790,12 @@ def planes():
 
 
 @app.route('/insertar_plan')
+@requiere('administrador', 'terapeuta')
 def insertar_plan():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_asignacionessinplan(NULL)")
+  cur.execute("CALL sp_asignacionessinplan(%s, NULL)", (filtro_terapeuta(),))
   cur.execute("FETCH ALL FROM cursor_sinplan")
   Asignaciones = cur.fetchall()
 
@@ -463,31 +806,30 @@ def insertar_plan():
 
 
 @app.route('/registra_plan', methods=['POST'])
+@requiere('administrador', 'terapeuta')
 def registra_plan():
   id_asignacion = request.form['id_asignacion']
-  objetivo_general = request.form['objetivo_general']
-  enfoque = request.form['enfoque'] or None
+  objetivo_general = request.form['objetivo_general'].strip()
+  enfoque = request.form['enfoque'].strip() or None
   fecha_revision = request.form['fecha_revision']
 
-  conexion = conectar()
-  cur = conexion.cursor()
+  if not objetivo_general:
+    flash('Escribe el objetivo general.', 'error')
+    return redirect(url_for('insertar_plan'))
 
-  cur.execute("CALL sp_insertaplan(%s, %s, %s, %s)",
-              (id_asignacion, objetivo_general, enfoque, fecha_revision))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
-  return redirect(url_for('planes'))
+  if ejecutar("CALL sp_insertaplan(%s, %s, %s, %s)",
+              (id_asignacion, objetivo_general, enfoque, fecha_revision), 'Plan creado.'):
+    return redirect(url_for('planes'))
+  return redirect(url_for('insertar_plan'))
 
 
 @app.route('/insertar_objetivo')
+@requiere('administrador', 'terapeuta')
 def insertar_objetivo():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_planesvigentes(NULL)")
+  cur.execute("CALL sp_planesvigentes(%s, NULL)", (filtro_terapeuta(),))
   cur.execute("FETCH ALL FROM cursor_planesvigentes")
   Planes = cur.fetchall()
 
@@ -498,110 +840,396 @@ def insertar_objetivo():
 
 
 @app.route('/registra_objetivo', methods=['POST'])
+@requiere('administrador', 'terapeuta')
 def registra_objetivo():
   id_plan = request.form['id_plan']
-  descripcion = request.form['descripcion']
-  indicador = request.form['indicador']
+  descripcion = request.form['descripcion'].strip()
+  indicador = request.form['indicador'].strip()
   inicial = request.form['valor_inicial']
   meta = request.form['valor_meta']
   fecha_obj = request.form['fecha_objetivo'] or None
 
-  conexion = conectar()
-  cur = conexion.cursor()
+  if not descripcion or not indicador:
+    flash('Descripción e indicador son obligatorios.', 'error')
+    return redirect(url_for('insertar_objetivo'))
 
-  cur.execute("CALL sp_insertaobjetivo(%s, %s, %s, %s, %s, %s)",
-              (id_plan, descripcion, indicador, inicial, meta, fecha_obj))
-
-  conexion.commit()
-  cur.close()
-  conexion.close()
-
-  return redirect(url_for('planes'))
+  if ejecutar("CALL sp_insertaobjetivo(%s, %s, %s, %s, %s, %s)",
+              (id_plan, descripcion, indicador, inicial, meta, fecha_obj), 'Objetivo agregado.'):
+    return redirect(url_for('planes'))
+  return redirect(url_for('insertar_objetivo'))
 
 
 # =====================================================================
-# Sesiones
+# Agenda y sesiones
 # =====================================================================
 @app.route('/sesiones')
+@requiere('administrador', 'recepcion', 'terapeuta')
 def sesiones():
+  # El terapeuta solo ve su agenda; los demas pueden filtrar por terapeuta y por estado
+  terapeuta = filtro_terapeuta()
+  if terapeuta is None and request.args.get('terapeuta'):
+    terapeuta = int(request.args.get('terapeuta'))
+  estado = request.args.get('estado') or None
+
   conexion = conectar()
   cur = conexion.cursor()
 
   # Proximas: los dias y las sesiones de hoy en adelante
-  cur.execute("CALL sp_diasproximos(NULL)")
+  cur.execute("CALL sp_diasproximos(%s, %s, NULL)", (terapeuta, estado))
   cur.execute("FETCH ALL FROM cursor_diasproximos")
   DiasProximos = cur.fetchall()
 
-  cur.execute("CALL sp_agendaproximas(NULL)")
+  cur.execute("CALL sp_agendaproximas(%s, %s, NULL)", (terapeuta, estado))
   cur.execute("FETCH ALL FROM cursor_agendaproximas")
   Proximas = cur.fetchall()
 
-  cur.execute("CALL sp_cuentaagenda(NULL)")
+  cur.execute("CALL sp_cuentaagenda(%s, %s, NULL)", (terapeuta, estado))
   Total = cur.fetchone()
 
   # Ultimos 14 dias
-  cur.execute("CALL sp_diaspasados(NULL)")
+  cur.execute("CALL sp_diaspasados(%s, %s, NULL)", (terapeuta, estado))
   cur.execute("FETCH ALL FROM cursor_diaspasados")
   DiasPasados = cur.fetchall()
 
-  cur.execute("CALL sp_agendapasadas(NULL)")
+  cur.execute("CALL sp_agendapasadas(%s, %s, NULL)", (terapeuta, estado))
   cur.execute("FETCH ALL FROM cursor_agendapasadas")
   Pasadas = cur.fetchall()
+
+  # listas para los filtros
+  cur.execute("CALL sp_terapeutasactivos(NULL)")
+  cur.execute("FETCH ALL FROM cursor_terapeutasactivos")
+  Terapeutas = cur.fetchall()
+
+  cur.execute("CALL sp_obtenerestadossesion(NULL)")
+  cur.execute("FETCH ALL FROM cursor_estadossesion")
+  Estados = cur.fetchall()
 
   cur.close()
   conexion.close()
 
   return render_template('sesiones.html', DiasProximos=DiasProximos, Proximas=Proximas, Total=Total,
-                         DiasPasados=DiasPasados, Pasadas=Pasadas)
+                         DiasPasados=DiasPasados, Pasadas=Pasadas,
+                         Terapeutas=Terapeutas, Estados=Estados,
+                         FiltroTerapeuta=terapeuta, FiltroEstado=estado)
+
+
+def obtener_modalidades():
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_obtenermodalidades(NULL)")
+  cur.execute("FETCH ALL FROM cursor_modalidades")
+  Modalidades = cur.fetchall()
+  cur.close()
+  conexion.close()
+  return Modalidades
 
 
 @app.route('/insertar_sesion')
+@requiere('administrador', 'recepcion', 'terapeuta')
 def insertar_sesion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_asignacionesactivas(NULL)")
+  cur.execute("CALL sp_asignacionesactivas(%s, NULL)", (filtro_terapeuta(),))
   cur.execute("FETCH ALL FROM cursor_activas")
   Asignaciones = cur.fetchall()
 
   cur.close()
   conexion.close()
 
-  return render_template('insertar_sesion.html', Asignaciones=Asignaciones)
+  return render_template('insertar_sesion.html', Asignaciones=Asignaciones, Modalidades=obtener_modalidades())
 
 
 @app.route('/registra_sesion', methods=['POST'])
+@requiere('administrador', 'recepcion', 'terapeuta')
 def registra_sesion():
   id_asignacion = request.form['id_asignacion']
   fecha_hora = request.form['fecha_hora']
   duracion = request.form['duracion_min']
   modalidad = request.form['modalidad']
-  motivo = request.form['motivo'] or None
+  motivo = request.form['motivo'].strip() or None
 
+  try:
+    if datetime.fromisoformat(fecha_hora) < datetime.now():
+      flash('No se puede programar una sesión en el pasado.', 'error')
+      return redirect(url_for('insertar_sesion'))
+  except ValueError:
+    flash('La fecha y hora no son válidas.', 'error')
+    return redirect(url_for('insertar_sesion'))
+
+  if ejecutar("CALL sp_insertasesion(%s, %s, %s, %s, %s)",
+              (id_asignacion, fecha_hora, duracion, modalidad, motivo), 'Sesión programada.'):
+    return redirect(url_for('sesiones'))
+  return redirect(url_for('insertar_sesion'))
+
+
+def obtener_sesion(id_sesion):
   conexion = conectar()
   cur = conexion.cursor()
-
-  cur.execute("CALL sp_insertasesion(%s, %s, %s, %s, %s)",
-              (id_asignacion, fecha_hora, duracion, modalidad, motivo))
-
-  conexion.commit()
+  cur.execute("CALL sp_obtenersesion(%s, NULL)", (id_sesion,))
+  cur.execute("FETCH ALL FROM cursor_sesion")
+  Sesion = cur.fetchone()
   cur.close()
   conexion.close()
+  return Sesion
 
-  return redirect(url_for('sesiones'))
+
+# Un terapeuta solo puede tocar las sesiones de sus propios casos
+def sesion_permitida(Sesion):
+  return session['rol'] != 'terapeuta' or Sesion[17] == session['id_terapeuta']
 
 
 @app.route('/estado_sesion/<int:id_sesion>', methods=['POST'])
+@requiere('administrador', 'recepcion', 'terapeuta')
 def estado_sesion(id_sesion):
   estado = request.form['estado']
+  regreso = request.form.get('regreso', url_for('sesiones'))
+  if not regreso.startswith('/'):
+    regreso = url_for('sesiones')
+
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None or not sesion_permitida(Sesion):
+    flash('No puedes modificar esa sesión.', 'error')
+  elif session['rol'] == 'recepcion' and estado in ('en_curso', 'cerrada'):
+    # cerrar una sesion es registrar que se dio la terapia: lo hace el terapeuta
+    flash('Recepción puede confirmar, cancelar o marcar inasistencia; cerrar la sesión le toca al terapeuta.', 'error')
+  else:
+    ejecutar("CALL sp_actualizaestadosesion(%s, %s)", (id_sesion, estado), 'Estado de la sesión actualizado.')
+
+  return redirect(regreso)
+
+
+# =====================================================================
+# Detalle de sesion: datos, actividades (PostgreSQL) y notas (MongoDB)
+# =====================================================================
+
+# Coleccion notas_sesion: un documento por nota, con texto libre de longitud variable.
+# Si MongoDB no esta disponible se regresa None y la pagina lo indica.
+def leer_notas(id_sesion):
+  try:
+    notas = mongo[MONGO_DB]['notas_sesion'].find({'id_sesion': id_sesion}).sort('fecha', -1)
+    return list(notas)
+  except PyMongoError:
+    return None
+
+
+@app.route('/sesion/<int:id_sesion>')
+@requiere('administrador', 'terapeuta')
+def sesion(id_sesion):
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None:
+    return no_encontrado(None)
+  if not sesion_permitida(Sesion):
+    flash('Esa sesión no es de tus casos.', 'error')
+    return redirect(url_for('sesiones'))
 
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_actualizaestadosesion(%s, %s)", (id_sesion, estado))
+  cur.execute("CALL sp_actividadessesion(%s, NULL)", (id_sesion,))
+  cur.execute("FETCH ALL FROM cursor_actividades")
+  Actividades = cur.fetchall()
 
-  conexion.commit()
+  cur.execute("CALL sp_tiposactividad(NULL)")
+  cur.execute("FETCH ALL FROM cursor_tipos")
+  Tipos = cur.fetchall()
+
+  cur.execute("CALL sp_historialsesion(%s, NULL)", (id_sesion,))
+  cur.execute("FETCH ALL FROM cursor_historial")
+  Historial = cur.fetchall()
+
+  cur.execute("CALL sp_obtenerestadossesion(NULL)")
+  cur.execute("FETCH ALL FROM cursor_estadossesion")
+  Estados = cur.fetchall()
+
   cur.close()
   conexion.close()
 
-  return redirect(url_for('sesiones'))
+  return render_template('sesion.html', Sesion=Sesion, Actividades=Actividades, Tipos=Tipos,
+                         Historial=Historial, Estados=Estados, Modalidades=obtener_modalidades(),
+                         Notas=leer_notas(id_sesion))
+
+
+@app.route('/actualizar_sesion', methods=['POST'])
+@requiere('administrador', 'terapeuta')
+def actualizar_sesion():
+  id_sesion = int(request.form['id_sesion'])
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None or not sesion_permitida(Sesion):
+    flash('No puedes modificar esa sesión.', 'error')
+    return redirect(url_for('sesiones'))
+
+  ejecutar("CALL sp_actualizasesion(%s, %s, %s, %s, %s, %s, %s)",
+           (id_sesion, request.form['fecha_hora'], request.form['duracion_min'],
+            request.form['modalidad'], request.form['motivo'].strip() or None,
+            request.form['observaciones'].strip() or None,
+            request.form['proxima_accion'].strip() or None),
+           'Sesión actualizada.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/registra_actividad', methods=['POST'])
+@requiere('administrador', 'terapeuta')
+def registra_actividad():
+  id_sesion = int(request.form['id_sesion'])
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None or not sesion_permitida(Sesion):
+    flash('No puedes modificar esa sesión.', 'error')
+    return redirect(url_for('sesiones'))
+
+  ejecutar("CALL sp_insertaactividad(%s, %s, %s, %s)",
+           (id_sesion, request.form['id_tipo_actividad'],
+            request.form['descripcion'].strip() or None, request.form['duracion_min'] or None),
+           'Actividad registrada.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/registra_nota', methods=['POST'])
+@requiere('administrador', 'terapeuta')
+def registra_nota():
+  id_sesion = int(request.form['id_sesion'])
+  texto = request.form['texto'].strip()
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None or not sesion_permitida(Sesion):
+    flash('No puedes modificar esa sesión.', 'error')
+    return redirect(url_for('sesiones'))
+  if not texto:
+    flash('La nota está vacía.', 'error')
+    return redirect(url_for('sesion', id_sesion=id_sesion))
+
+  nota = {
+    'id_sesion': id_sesion,
+    'id_paciente': Sesion[13],
+    'autor': session['nombre'],
+    'texto': texto,
+    'fecha': datetime.now()
+  }
+  try:
+    mongo[MONGO_DB]['notas_sesion'].insert_one(nota)
+    flash('Nota guardada.', 'exito')
+  except PyMongoError:
+    flash('No se pudo guardar la nota: MongoDB no está disponible.', 'error')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+# =====================================================================
+# Administracion: usuarios, bitacora y consultas
+# =====================================================================
+@app.route('/usuarios')
+@requiere('administrador')
+def usuarios():
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("CALL sp_obtenerusuarios(NULL)")
+  cur.execute("FETCH ALL FROM cursor_usuarios")
+  Usuarios = cur.fetchall()
+
+  cur.close()
+  conexion.close()
+
+  return render_template('usuarios.html', Usuarios=Usuarios)
+
+
+@app.route('/estado_usuario/<int:id_usuario>', methods=['POST'])
+@requiere('administrador')
+def estado_usuario(id_usuario):
+  activo = request.form['activo'] == 'true'
+  if id_usuario == session['id_usuario'] and not activo:
+    flash('No puedes desactivar tu propio usuario.', 'error')
+  else:
+    ejecutar("CALL sp_cambiaestadousuario(%s, %s)", (id_usuario, activo), 'Usuario actualizado.')
+  return redirect(url_for('usuarios'))
+
+
+@app.route('/restablecer_contrasena', methods=['POST'])
+@requiere('administrador')
+def restablecer_contrasena():
+  usuario = request.form['usuario']
+  nueva = request.form['nueva']
+  if len(nueva) < 8:
+    flash('La contraseña debe tener al menos 8 caracteres.', 'error')
+  else:
+    ejecutar("CALL sp_cambiacontrasena(%s, %s)", (usuario, generate_password_hash(nueva)),
+             'Contraseña de ' + usuario + ' restablecida.')
+  return redirect(url_for('usuarios'))
+
+
+@app.route('/bitacora')
+@requiere('administrador', 'auditor')
+def bitacora():
+  tabla = request.args.get('tabla') or None
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("CALL sp_obtenerbitacora(%s, NULL)", (tabla,))
+  cur.execute("FETCH ALL FROM cursor_bitacora")
+  Registros = cur.fetchall()
+
+  cur.close()
+  conexion.close()
+
+  return render_template('bitacora.html', Registros=Registros, Tabla=tabla)
+
+
+# Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion)
+CONSULTAS = [
+  ('v_sesiones_detalle', 'INNER JOIN', 'Sesiones de esta semana',
+   'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.'),
+  ('v_pacientes_caso', 'LEFT JOIN', 'Pacientes y su caso activo',
+   'Todos los pacientes aparecen; si no tienen caso activo, las columnas del terapeuta quedan vacías.'),
+  ('v_carga_terapeutas', 'RIGHT JOIN', 'Carga de cada terapeuta',
+   'La tabla de la derecha (terapeutas) se conserva completa: los que no tienen casos salen con 0.'),
+  ('v_sin_pareja', 'FULL OUTER JOIN', 'Pacientes sin terapeuta y terapeutas sin pacientes',
+   'Conserva las filas sin pareja de los dos lados y se queda solo con ellas.'),
+  ('v_sesiones_mes_terapeuta', 'CROSS JOIN', 'Sesiones por terapeuta en los últimos 3 meses',
+   'Combina cada terapeuta con cada mes para que los meses sin sesiones aparezcan con 0.'),
+  ('v_intervalo_sesiones', 'SELF JOIN', 'Días entre sesiones consecutivas',
+   'Une la tabla sesiones consigo misma: la sesión n con la n + 1 del mismo caso.'),
+  ('v_resumen_areas', 'Agregaciones', 'Resumen por área',
+   'COUNT, SUM, AVG, MIN y MAX agrupados por área con GROUP BY.'),
+  ('v_pacientes_sobre_promedio', 'Subconsulta', 'Pacientes por encima del promedio de sesiones',
+   'El HAVING compara contra el promedio que calcula una subconsulta.'),
+  ('v_terapeutas_sin_sesiones_mes', 'Subconsulta NOT EXISTS', 'Terapeutas sin sesiones este mes',
+   'Terapeutas activos para los que no existe ninguna sesión cerrada en el mes actual.'),
+  ('v_adherencia_terapeuta', 'CTE (WITH)', 'Adherencia por terapeuta',
+   'Dos consultas con nombre (pasadas y conteo) que se usan como tablas en la consulta final.'),
+  ('v_ranking_terapeutas', 'ROW_NUMBER, RANK, DENSE_RANK, SUM OVER', 'Ranking de terapeutas (90 días)',
+   'Fíjate en los empates: RANK salta posiciones y DENSE_RANK no.'),
+  ('v_evolucion_objetivos', 'LAG, LEAD, AVG OVER, SUM OVER', 'Evolución de cada objetivo',
+   'Cada medición junto a la anterior y la siguiente del mismo objetivo, con promedio y suma acumulados.'),
+  ('v_ultima_sesion_paciente', 'Vista', 'Última sesión de cada paciente',
+   'Paciente con la fecha de su última sesión cerrada y los días que han pasado.'),
+]
+
+
+@app.route('/consultas')
+@requiere('administrador', 'auditor')
+def consultas():
+  vista = request.args.get('v', CONSULTAS[0][0])
+
+  # El nombre de la vista se pega en el SQL, asi que solo se aceptan las de la lista
+  Consulta = None
+  for consulta in CONSULTAS:
+    if consulta[0] == vista:
+      Consulta = consulta
+  if Consulta is None:
+    return no_encontrado(None)
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("SELECT * FROM " + vista)
+  Columnas = [columna.name for columna in cur.description]
+  Filas = cur.fetchall()
+
+  # El SQL de la vista, tal como lo guarda PostgreSQL
+  cur.execute("SELECT pg_get_viewdef(%s::regclass, true)", (vista,))
+  Sql = cur.fetchone()[0]
+
+  cur.close()
+  conexion.close()
+
+  return render_template('consultas.html', Consultas=CONSULTAS, Consulta=Consulta,
+                         Columnas=Columnas, Filas=Filas, Sql=Sql)

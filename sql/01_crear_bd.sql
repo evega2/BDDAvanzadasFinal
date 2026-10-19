@@ -1,5 +1,4 @@
-
-CREATE ROLE terapia_user WITH LOGIN PASSWORD 'terapia2026';
+CREATE ROLE terapia_user WITH LOGIN PASSWORD :'clave';
 
 CREATE DATABASE terapia OWNER terapia_user;
 

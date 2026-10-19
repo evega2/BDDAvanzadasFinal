@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ Terapeuta[1] }} {{ Terapeuta[2] }} · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas" class="activo">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <p class="migas"><a href="/terapeutas">Terapeutas</a> / {{ Terapeuta[3] }}</p>
+    <h1>{{ Terapeuta[1] }} {{ Terapeuta[2] }} <span class="insignia {{ Terapeuta[8] }}">{{ Terapeuta[9] }}</span></h1>
+    <p class="subtitulo">{{ Terapeuta[7] }} · Registrado el {{ Terapeuta[10] }}</p>
+  </div>
+  {% if session['rol'] == 'administrador' %}
+  <div class="acciones">
+    <a class="boton secundario" href="/editar_terapeuta/{{ Terapeuta[0] }}">Editar datos</a>
+    {% if Terapeuta[8] == 'activo' %}
+    <form action="/baja_terapeuta/{{ Terapeuta[0] }}" method="POST" class="en-linea"
+          data-confirmar="El terapeuta quedará inactivo y su usuario no podrá entrar. ¿Dar de baja?">
+      <button type="submit" class="secundario peligro">Dar de baja</button>
+    </form>
+    {% else %}
+    <form action="/reactivar_terapeuta/{{ Terapeuta[0] }}" method="POST" class="en-linea">
+      <button type="submit">Reactivar</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="tarjetas">
+  <div class="tarjeta">
+    <span class="cifra">{{ Terapeuta[11] }}</span>
+    <span class="etiqueta">Casos activos</span>
+  </div>
+  <div class="tarjeta">
+    <span class="cifra">{{ Terapeuta[12] }}</span>
+    <span class="etiqueta">Sesiones cerradas</span>
+    <span class="detalle">Desde que se registró</span>
+  </div>
+  <div class="tarjeta">
+    <span class="cifra chica">{{ Terapeuta[4] or '-' }}</span>
+    <span class="etiqueta">Contacto</span>
+    <span class="detalle">{{ Terapeuta[5] or '' }}</span>
+  </div>
+  <div class="tarjeta">
+    <span class="cifra chica">{{ Terapeuta[13] or 'Sin usuario' }}</span>
+    <span class="etiqueta">Usuario de ALMA</span>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-titulo"><h2>Casos activos</h2></div>
+  {% if not Casos %}
+  <p class="vacio">No tiene casos activos.</p>
+  {% else %}
+  <div class="tabla-movil">
+  <table class="lista">
+    <tr>
+      <th>Paciente</th>
+      <th>Desde</th>
+      <th>Motivo de consulta</th>
+      <th>Sesiones cerradas</th>
+      <th>Última sesión</th>
+    </tr>
+    {% for caso in Casos %}
+    <tr>
+      <td><a href="/expediente/{{ caso[0] }}">{{ caso[2] }}</a> <span class="nota">{{ caso[1] }}</span></td>
+      <td class="sin-salto">{{ caso[3] }}</td>
+      <td>{{ caso[4] or '' }}</td>
+      <td>{{ caso[5] }}</td>
+      <td class="sin-salto">{{ caso[6] or '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+</section>
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
+</div>
+</body>
+</html>

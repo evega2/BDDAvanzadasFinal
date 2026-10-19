@@ -2,36 +2,89 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agenda · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
+    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones" class="activo">Agenda</a></li>
     <li><a href="/pacientes">Pacientes</a></li>
     <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
     <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
   </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
 </nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <div class="encabezado">
-  <h1>Agenda</h1>
+  <div>
+    <h1>Agenda</h1>
+    <p class="subtitulo">{{ Total[0] }} sesiones de hoy en adelante{% if session['rol'] == 'terapeuta' %} · Solo tu agenda{% endif %}</p>
+  </div>
   <div class="acciones">
     <a class="boton" href="/insertar_sesion">+ Programar sesión</a>
   </div>
 </div>
 
+<form action="/sesiones" method="GET" class="filtros">
+  {% if session['rol'] != 'terapeuta' %}
+  <select name="terapeuta">
+    <option value="">Todos los terapeutas</option>
+    {% for terapeuta in Terapeutas %}
+    <option value="{{ terapeuta[0] }}" {% if FiltroTerapeuta == terapeuta[0] %}selected{% endif %}>{{ terapeuta[1] }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  <select name="estado">
+    <option value="">Todos los estados</option>
+    {% for estado in Estados %}
+    <option value="{{ estado[0] }}" {% if FiltroEstado == estado[0] %}selected{% endif %}>{{ estado[1] }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="secundario">Filtrar</button>
+  {% if FiltroEstado or (FiltroTerapeuta and session['rol'] != 'terapeuta') %}<a href="/sesiones">Limpiar</a>{% endif %}
+</form>
+
 <h2>Próximas</h2>
 {% if Total[0] == 0 %}
-<p class="vacio">No hay sesiones programadas.</p>
+<p class="vacio">No hay sesiones con estos filtros.</p>
 {% endif %}
 {% for dia in DiasProximos %}
 <h3 class="dia">{% if dia[1] %}Hoy{% else %}{{ dia[2] }}{% endif %} · {{ dia[3] }}</h3>
+<div class="tabla-movil">
 <table class="agenda">
   <colgroup><col style="width:70px"><col><col style="width:20%"><col style="width:95px"><col style="width:115px"><col style="width:110px"><col style="width:250px"></colgroup>
   {% for sesion in Proximas %}
@@ -40,20 +93,27 @@
     <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
-    <td>Sesión {{ sesion[5] }}</td>
+    <td>{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[5] }}</a>{% else %}Sesión {{ sesion[5] }}{% endif %}</td>
     <td>{{ sesion[6] }}</td>
     <td><span class="insignia {{ sesion[7] }}">{{ sesion[10] }}</span></td>
     <td>
+      {# sesion[11]: la sesion ya empezo (o empieza en menos de 30 minutos) #}
       {% if sesion[7] != 'cerrada' %}
-      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea"
-            onsubmit="return this.estado.value != 'cerrada' || confirm('Al cerrar la sesión queda registrada como realizada y ya no se podrá modificar. ¿Cerrar la sesión?');">
+      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
+        <input type="hidden" name="regreso" value="{{ Regreso }}">
         <select name="estado">
+          {% if not sesion[11] %}
           <option value="programada" {% if sesion[7] == 'programada' %}selected{% endif %}>Programada</option>
           <option value="confirmada" {% if sesion[7] == 'confirmada' %}selected{% endif %}>Confirmada</option>
+          {% endif %}
+          {% if sesion[11] %}
+          {% if session['rol'] != 'recepcion' %}
           <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
-          <option value="cerrada">Cerrada</option>
-          <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
+          <option value="cerrada" {% if sesion[7] != 'en_curso' %}selected{% endif %}>Cerrada</option>
+          {% endif %}
           <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
+          {% endif %}
+          <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
         </select>
         <button type="submit" class="chico">Guardar</button>
       </form>
@@ -63,11 +123,16 @@
   {% endif %}
   {% endfor %}
 </table>
+</div>
 {% endfor %}
 
 <h2>Últimos 14 días</h2>
+{% if not DiasPasados %}
+<p class="vacio">No hubo sesiones con estos filtros.</p>
+{% endif %}
 {% for dia in DiasPasados %}
 <h3 class="dia">{{ dia[1] }} · {{ dia[2] }}</h3>
+<div class="tabla-movil">
 <table class="agenda">
   <colgroup><col style="width:70px"><col><col style="width:20%"><col style="width:95px"><col style="width:115px"><col style="width:110px"><col style="width:250px"></colgroup>
   {% for sesion in Pasadas %}
@@ -76,7 +141,7 @@
     <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
-    <td>Sesión {{ sesion[5] }}</td>
+    <td>{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[5] }}</a>{% else %}Sesión {{ sesion[5] }}{% endif %}</td>
     <td>{{ sesion[6] }}</td>
     <td>
       {% if sesion[11] %}
@@ -86,11 +151,15 @@
       {% endif %}
     </td>
     <td>
+      {# una sesion pasada ya empezo: solo puede cerrarse, marcarse como no asistida o cancelarse #}
       {% if sesion[7] != 'cerrada' %}
-      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea"
-            onsubmit="return this.estado.value != 'cerrada' || confirm('Al cerrar la sesión queda registrada como realizada y ya no se podrá modificar. ¿Cerrar la sesión?');">
+      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
+        <input type="hidden" name="regreso" value="{{ Regreso }}">
         <select name="estado">
-          <option value="cerrada">Cerrada</option>
+          {% if session['rol'] != 'recepcion' %}
+          <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
+          <option value="cerrada" {% if sesion[7] != 'en_curso' %}selected{% endif %}>Cerrada</option>
+          {% endif %}
           <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
           <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
         </select>
@@ -102,6 +171,7 @@
   {% endif %}
   {% endfor %}
 </table>
+</div>
 {% endfor %}
 
 <footer class="pie">

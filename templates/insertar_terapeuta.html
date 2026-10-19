@@ -2,21 +2,51 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Registrar terapeuta · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
+    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones">Agenda</a></li>
     <li><a href="/pacientes">Pacientes</a></li>
     <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
     <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas" class="activo">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
   </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
 </nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <h1>Registrar terapeuta</h1>
@@ -25,23 +55,23 @@
 <table class="tabla-form">
   <tr>
     <td><label for="nombres">Nombres</label></td>
-    <td><input type="text" id="nombres" name="nombres" maxlength="100" required></td>
+    <td><input type="text" id="nombres" name="nombres" value="{{ Datos.get('nombres', '') }}" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="apellidos">Apellidos</label></td>
-    <td><input type="text" id="apellidos" name="apellidos" maxlength="100" required></td>
+    <td><input type="text" id="apellidos" name="apellidos" value="{{ Datos.get('apellidos', '') }}" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="cedula_profesional">Cédula profesional</label></td>
-    <td><input type="text" id="cedula_profesional" name="cedula_profesional" maxlength="50" required></td>
+    <td><input type="text" id="cedula_profesional" name="cedula_profesional" value="{{ Datos.get('cedula_profesional', '') }}" maxlength="50" required></td>
   </tr>
   <tr>
     <td><label for="email">Email</label></td>
-    <td><input type="email" id="email" name="email" maxlength="150"></td>
+    <td><input type="email" id="email" name="email" value="{{ Datos.get('email', '') }}" maxlength="150"></td>
   </tr>
   <tr>
     <td><label for="telefono">Teléfono</label></td>
-    <td><input type="tel" id="telefono" name="telefono" maxlength="30"></td>
+    <td><input type="tel" id="telefono" name="telefono" value="{{ Datos.get('telefono', '') }}" maxlength="30"></td>
   </tr>
   <tr>
     <td><label for="id_area">Área</label></td>
@@ -49,10 +79,22 @@
       <select id="id_area" name="id_area" required>
         <option value="">-- Seleccione --</option>
         {% for area in Areas %}
-        <option value="{{ area[0] }}">{{ area[1] }}</option>
+        <option value="{{ area[0] }}" {% if AreaElegida == area[0] %}selected{% endif %}>{{ area[1] }}</option>
         {% endfor %}
       </select>
     </td>
+  </tr>
+  <tr>
+    <td colspan="2"><h2>Cuenta de acceso (opcional)</h2>
+      <p class="ayuda">Si escribes un usuario, el terapeuta podrá entrar a ALMA y verá solo sus casos.</p></td>
+  </tr>
+  <tr>
+    <td><label for="usuario">Usuario</label></td>
+    <td><input type="text" id="usuario" name="usuario" value="{{ Datos.get('usuario', '') }}" maxlength="50" autocomplete="off"></td>
+  </tr>
+  <tr>
+    <td><label for="contrasena">Contraseña</label></td>
+    <td><input type="password" id="contrasena" name="contrasena" minlength="8" autocomplete="new-password"></td>
   </tr>
   <tr>
     <td></td>

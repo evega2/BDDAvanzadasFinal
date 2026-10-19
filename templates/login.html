@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+
+<div class="contenido">
+<div class="acceso">
+  <p class="marca-acceso">ALMA</p>
+  <p class="subtitulo">Acompañamiento, Logros y Monitoreo del Avance terapéutico</p>
+  {% if get_flashed_messages() %}
+  <div class="mensajes">
+    {% for mensaje in get_flashed_messages(with_categories=true) %}
+    <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <form action="{{ url_for('login', siguiente=Siguiente) }}" method="POST" class="panel">
+    <label for="usuario">Usuario</label>
+    <input type="text" id="usuario" name="usuario" value="{{ Usuario }}" maxlength="50" required autofocus autocomplete="username">
+    <label for="contrasena">Contraseña</label>
+    <input type="password" id="contrasena" name="contrasena" required autocomplete="current-password">
+    <button type="submit">Entrar</button>
+  </form>
+</div>
+
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
+</div>
+</body>
+</html>

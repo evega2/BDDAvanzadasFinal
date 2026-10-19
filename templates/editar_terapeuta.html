@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editar terapeuta · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas" class="activo">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="contenido">
+<p class="migas"><a href="/terapeutas">Terapeutas</a> / <a href="/terapeuta/{{ Terapeuta[0] }}">{{ Terapeuta[1] }} {{ Terapeuta[2] }}</a></p>
+<h1>Editar datos de {{ Terapeuta[1] }} {{ Terapeuta[2] }}</h1>
+
+<form id="formTerapeuta" action="/actualizar_terapeuta" method="POST">
+<input type="hidden" name="id_terapeuta" value="{{ Terapeuta[0] }}">
+<table class="tabla-form">
+  <tr>
+    <td><label for="nombres">Nombres</label></td>
+    <td><input type="text" id="nombres" name="nombres" value="{{ Terapeuta[1] }}" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="apellidos">Apellidos</label></td>
+    <td><input type="text" id="apellidos" name="apellidos" value="{{ Terapeuta[2] }}" maxlength="100" required></td>
+  </tr>
+  <tr>
+    <td><label for="cedula_profesional">Cédula profesional</label></td>
+    <td><input type="text" id="cedula_profesional" name="cedula_profesional" value="{{ Terapeuta[3] }}" maxlength="50" required></td>
+  </tr>
+  <tr>
+    <td><label for="email">Email</label></td>
+    <td><input type="email" id="email" name="email" value="{{ Terapeuta[4] or '' }}" maxlength="150"></td>
+  </tr>
+  <tr>
+    <td><label for="telefono">Teléfono</label></td>
+    <td><input type="tel" id="telefono" name="telefono" value="{{ Terapeuta[5] or '' }}" maxlength="30"></td>
+  </tr>
+  <tr>
+    <td><label for="id_area">Área</label></td>
+    <td>
+      <select id="id_area" name="id_area" required>
+        {% for area in Areas %}
+        <option value="{{ area[0] }}" {% if area[0] == Terapeuta[6] %}selected{% endif %}>{{ area[1] }}</option>
+        {% endfor %}
+      </select>
+    </td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><button type="submit">Guardar</button> <a class="boton secundario" href="/terapeuta/{{ Terapeuta[0] }}">Cancelar</a></td>
+  </tr>
+</table>
+</form>
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
+</div>
+</body>
+</html>

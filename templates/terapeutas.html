@@ -2,21 +2,51 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Terapeutas · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
+    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones">Agenda</a></li>
     <li><a href="/pacientes">Pacientes</a></li>
     <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
     <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas" class="activo">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
   </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
 </nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <div class="encabezado">
@@ -24,11 +54,14 @@
     <h1>Terapeutas</h1>
     <p class="subtitulo">{{ Total[0] }} registrados</p>
   </div>
+  {% if session['rol'] == 'administrador' %}
   <div class="acciones">
     <a class="boton" href="/insertar_terapeuta">+ Registrar terapeuta</a>
   </div>
+  {% endif %}
 </div>
 
+<div class="tabla-movil">
 <table>
   <tr>
     <th>Terapeuta</th>
@@ -40,7 +73,7 @@
   </tr>
   {% for terapeuta in Terapeutas %}
   <tr>
-    <td>{{ terapeuta[1] }} {{ terapeuta[2] }}</td>
+    <td><a href="/terapeuta/{{ terapeuta[0] }}">{{ terapeuta[1] }} {{ terapeuta[2] }}</a></td>
     <td>{{ terapeuta[6] }}</td>
     <td class="sin-salto nota">{{ terapeuta[3] }}</td>
     <td>{{ terapeuta[4] or '' }}<br><span class="nota">{{ terapeuta[5] or '' }}</span></td>
@@ -49,6 +82,7 @@
   </tr>
   {% endfor %}
 </table>
+</div>
 
 <footer class="pie">
   <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye

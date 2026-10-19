@@ -77,7 +77,7 @@ h3.dia { font-size: 14px; color: var(--suave); text-transform: uppercase; letter
 .barra-nav li a {
   display: block;
   color: #d7e6e1;
-  padding: 16px 14px;
+  padding: 16px 11px;
   text-decoration: none;
   border-bottom: 3px solid transparent;
 }
@@ -252,7 +252,7 @@ table.agenda td:last-child { overflow: visible; }
 .tabla-form td:first-child { color: var(--suave); white-space: nowrap; }
 
 input[type=text], input[type=email], input[type=tel], input[type=date],
-input[type=datetime-local], input[type=number], select, textarea {
+input[type=datetime-local], input[type=number], input[type=password], input[type=search], select, textarea {
   font: inherit;
   padding: 7px 9px;
   min-width: 320px;
@@ -316,3 +316,143 @@ td form select { min-width: 140px; padding: 4px 6px; }
 
 .pie p { margin: 0 0 6px; }
 .pie b { color: var(--texto); }
+
+/* ---------- Cuenta del usuario en la barra ---------- */
+.cuenta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d7e6e1;
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.cuenta a { color: white; text-decoration: none; font-weight: 600; }
+.cuenta .rol {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.cuenta form.en-linea { margin: 0; }
+button.salir { background-color: transparent; border-color: rgba(255, 255, 255, 0.4); }
+button.salir:hover { background-color: rgba(255, 255, 255, 0.12); }
+
+/* ---------- Mensajes flash ---------- */
+.mensajes { max-width: 1200px; margin: 16px auto 0; padding: 0 24px; }
+.flash {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--linea);
+  background-color: var(--superficie);
+}
+.flash.exito { background-color: #e3f4ea; border-color: #b7e0c5; color: #1e6b3c; }
+.flash.error { background-color: #fde8e7; border-color: #f5c2bf; color: var(--peligro); }
+.flash.aviso { background-color: var(--alerta-tinte); border-color: #f3c99b; color: var(--alerta); }
+.acceso .mensajes { padding: 0; margin: 0 0 12px; }
+
+/* ---------- Filtros de las listas ---------- */
+.filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+.filtros input, .filtros select { min-width: 220px; }
+
+/* ---------- Validacion en el navegador ---------- */
+.invalido { border-color: var(--peligro) !important; }
+.error-campo { color: var(--peligro); font-size: 13px; margin: 4px 0 0; }
+
+button.peligro, .boton.peligro { color: var(--peligro); border-color: #f5c2bf; }
+button.secundario.peligro:hover { background-color: #fde8e7; color: var(--peligro); }
+input.medio { min-width: 140px; width: 150px; }
+
+/* ---------- Inicio de sesion ---------- */
+.acceso { max-width: 380px; margin: 60px auto 0; }
+.marca-acceso { font-size: 34px; font-weight: 700; letter-spacing: 0.1em; color: var(--marca-oscura); margin: 0; }
+.acceso .subtitulo { margin-bottom: 20px; }
+.acceso form { display: flex; flex-direction: column; gap: 6px; }
+.acceso label { color: var(--suave); font-size: 13px; margin-top: 6px; }
+.acceso input { min-width: 0; width: 100%; }
+.acceso button { margin-top: 12px; }
+
+/* ---------- Detalle de sesion ---------- */
+.panel textarea { width: 100%; min-width: 0; }
+
+/* ---------- Consultas ---------- */
+.consultas { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.indice { display: flex; flex-direction: column; gap: 2px; }
+.indice a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--texto);
+  font-size: 14px;
+}
+.indice a:hover { background-color: var(--marca-tinte); }
+.indice a.activo { background-color: var(--marca); color: white; }
+.tecnica { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--marca); margin: 0; }
+.indice a.activo .tecnica { color: #cfe9e0; }
+.resultado h2 { margin: 2px 0 6px; }
+.resultado { min-width: 0; }
+pre {
+  background-color: #f4f6f5;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  padding: 12px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.insignia.op-insert { background-color: #e3f4ea; color: #1e6b3c; }
+.insignia.op-update { background-color: #e6eff9; color: #1f5f99; }
+.insignia.op-delete { background-color: #fde8e7; color: var(--peligro); }
+
+.tabla-movil { width: 100%; }
+
+/* ---------- Pantallas chicas (celular y tableta) ---------- */
+@media (max-width: 1400px) {
+  .marca span { display: none; }
+}
+
+@media (max-width: 900px) {
+  .consultas { grid-template-columns: 1fr; }
+  .indice { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+  .indice a { white-space: nowrap; border: 1px solid var(--linea); }
+  .columnas { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  body { font-size: 14px; }
+  .contenido { padding: 16px; }
+  .mensajes { padding: 0 16px; }
+
+  .barra-nav { padding: 0 16px; gap: 0; }
+  .marca span { display: none; }
+  .barra-nav ul { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .barra-nav li a { padding: 10px 10px; white-space: nowrap; }
+  .cuenta { padding: 10px 0; }
+
+  h1 { font-size: 22px; }
+  .encabezado { align-items: flex-start; }
+
+  /* Las tablas anchas se desplazan de lado dentro de su caja en vez de romper la pagina */
+  .tabla-movil, table:not(.tabla-form) { display: block; overflow-x: auto; }
+  .tabla-movil > table, table.lista { display: table; }
+  table.lista td { padding: 8px 6px; }
+  table.agenda { table-layout: auto; min-width: 640px; }
+
+  /* Los formularios en tabla se apilan: etiqueta arriba, campo abajo */
+  .tabla-form, .tabla-form tbody, .tabla-form tr, .tabla-form td { display: block; width: 100%; }
+  .tabla-form td { padding: 2px 0; }
+  .tabla-form td:first-child { padding-top: 10px; }
+
+  input[type=text], input[type=email], input[type=tel], input[type=date],
+  input[type=datetime-local], input[type=number], input[type=password], input[type=search],
+  select, textarea { min-width: 0; width: 100%; }
+  input.corto { width: 80px; }
+  input.medio { width: 150px; }
+  .filtros input, .filtros select { min-width: 0; flex: 1 1 160px; }
+
+  .tarjetas { grid-template-columns: repeat(2, 1fr); }
+  .cifra { font-size: 24px; }
+}

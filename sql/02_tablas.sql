@@ -192,6 +192,8 @@ CREATE TABLE sesiones (
   duracion_min   SMALLINT     NOT NULL DEFAULT 50,
   modalidad      VARCHAR(20)  NOT NULL,
   motivo         VARCHAR(200),
+  observaciones  TEXT,
+  proxima_accion VARCHAR(300),
   estado         VARCHAR(20)  NOT NULL DEFAULT 'programada',
   CONSTRAINT uq_sesiones_numero      UNIQUE (id_asignacion, numero_sesion),
   CONSTRAINT chk_sesiones_duracion   CHECK (duracion_min BETWEEN 15 AND 180),
@@ -223,6 +225,33 @@ CREATE TABLE actividades_sesion (
   CONSTRAINT fk_actividades_objetivo FOREIGN KEY (id_objetivo) REFERENCES objetivos (id_objetivo)
 );
 
+-- Cada cambio de estado de una sesion (lo llena el trigger trg_historial_estado)
+CREATE TABLE historial_estados_sesion (
+  id_historial     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id_sesion        BIGINT      NOT NULL,
+  estado_anterior  VARCHAR(20) NOT NULL,
+  estado_nuevo     VARCHAR(20) NOT NULL,
+  id_usuario       BIGINT,
+  fecha            TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_historial_sesion   FOREIGN KEY (id_sesion)       REFERENCES sesiones (id_sesion),
+  CONSTRAINT fk_historial_anterior FOREIGN KEY (estado_anterior) REFERENCES estados_sesion (valor),
+  CONSTRAINT fk_historial_nuevo    FOREIGN KEY (estado_nuevo)    REFERENCES estados_sesion (valor),
+  CONSTRAINT fk_historial_usuario  FOREIGN KEY (id_usuario)      REFERENCES usuarios (id_usuario)
+);
+
+-- Operaciones de los usuarios (la llenan los triggers de 06_triggers.sql y el login)
+CREATE TABLE bitacora (
+  id_bitacora  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id_usuario   BIGINT,
+  tabla        VARCHAR(50)  NOT NULL,
+  operacion    VARCHAR(10)  NOT NULL,
+  id_registro  BIGINT,
+  detalle      VARCHAR(300),
+  fecha        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_bitacora_operacion CHECK (operacion IN ('INSERT', 'UPDATE', 'DELETE', 'LOGIN', 'LOGOUT')),
+  CONSTRAINT fk_bitacora_usuario FOREIGN KEY (id_usuario) REFERENCES usuarios (id_usuario)
+);
+
 -- Indices sobre las llaves foraneas y las columnas que mas se filtran.
 -- sesiones.id_asignacion ya queda cubierta por uq_sesiones_numero.
 CREATE INDEX idx_terapeutas_area        ON terapeutas (id_area);
@@ -238,6 +267,9 @@ CREATE INDEX idx_sesiones_estado        ON sesiones (estado);
 CREATE INDEX idx_acuerdos_sesion        ON acuerdos (id_sesion);
 CREATE INDEX idx_actividades_sesion     ON actividades_sesion (id_sesion);
 CREATE INDEX idx_actividades_objetivo   ON actividades_sesion (id_objetivo);
+CREATE INDEX idx_historial_sesion       ON historial_estados_sesion (id_sesion);
+CREATE INDEX idx_bitacora_usuario       ON bitacora (id_usuario);
+CREATE INDEX idx_bitacora_fecha         ON bitacora (fecha);
 
 -- Catalogos para mostrar fechas en espanol
 CREATE TABLE dias_semana (

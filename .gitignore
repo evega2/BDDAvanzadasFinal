@@ -11,6 +11,7 @@ venv/
 
 # Variables de entorno / secretos locales
 .env
+alma.env
 
 # Editores
 .vscode/

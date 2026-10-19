@@ -331,7 +331,6 @@ END;
 $$;
 
 CREATE PROCEDURE sp_obtenerbitacora(
-   IN p_tabla VARCHAR(50),
    OUT p_bitacora REFCURSOR
 )
 LANGUAGE plpgsql
@@ -346,7 +345,6 @@ BEGIN
              lower(b.operacion)
       FROM bitacora b
       LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
-      WHERE p_tabla IS NULL OR b.tabla = p_tabla
       ORDER BY b.fecha DESC, b.id_bitacora DESC
       LIMIT 200;
 END;
@@ -1596,11 +1594,12 @@ BEGIN
 END;
 $$;
 
--- Una sesion cerrada no se modifica (el trigger trg_sesion_cerrada tambien lo impide)
--- y una sesion que todavia no empieza no se puede cerrar
+-- Una sesion cerrada no se modifica y una sesion que todavia no empieza no se puede cerrar.
+-- Cada cambio de estado queda en historial_estados_sesion con el usuario que lo hizo.
 CREATE PROCEDURE sp_actualizaestadosesion(
    IN p_id_sesion BIGINT,
-   IN p_estado VARCHAR(20)
+   IN p_estado VARCHAR(20),
+   IN p_id_usuario BIGINT
 )
 LANGUAGE plpgsql
 AS $$
@@ -1635,6 +1634,11 @@ BEGIN
     END IF;
 
     UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;
+
+    IF v_estado <> p_estado THEN
+        INSERT INTO historial_estados_sesion (id_sesion, estado_anterior, estado_nuevo, id_usuario)
+        VALUES (p_id_sesion, v_estado, p_estado, p_id_usuario);
+    END IF;
 END;
 $$;
 

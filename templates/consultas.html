@@ -70,15 +70,11 @@
     <p class="tecnica">{{ Consulta[1] }}</p>
     <h2>{{ Consulta[2] }}</h2>
     <p>{{ Consulta[3] }}</p>
-    <details class="grupo">
-      <summary>Ver el SQL de {{ Consulta[0] }}</summary>
-      <pre>{{ Sql }}</pre>
-    </details>
-    <p class="nota">{{ Total }} filas</p>
+    <p class="nota">Vista {{ Consulta[0] }} · {{ Total }} filas</p>
     <div class="tabla-movil">
     <table class="lista">
       <tr>
-        {% for columna in Columnas %}<th>{{ columna }}</th>{% endfor %}
+        {% for columna in Consulta[4] %}<th>{{ columna }}</th>{% endfor %}
       </tr>
       {% for fila in Filas %}
       <tr>

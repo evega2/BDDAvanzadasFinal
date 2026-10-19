@@ -52,19 +52,9 @@
 <div class="encabezado">
   <div>
     <h1>Bitácora</h1>
-    <p class="subtitulo">Últimos 200 movimientos. Los registran los triggers de 06_triggers.sql y los inicios de sesión.</p>
+    <p class="subtitulo">Últimos 200 inicios y cierres de sesión.</p>
   </div>
 </div>
-
-<form action="/bitacora" method="GET" class="filtros">
-  <select name="tabla">
-    <option value="">Todas las tablas</option>
-    {% for tabla in ['pacientes', 'terapeutas', 'asignaciones', 'planes_terapeuticos', 'sesiones', 'usuarios'] %}
-    <option value="{{ tabla }}" {% if Tabla == tabla %}selected{% endif %}>{{ tabla }}</option>
-    {% endfor %}
-  </select>
-  <button type="submit" class="secundario">Filtrar</button>
-</form>
 
 {% if not Registros %}
 <p class="vacio">No hay movimientos registrados.</p>

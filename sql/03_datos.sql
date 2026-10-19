@@ -1,5 +1,5 @@
 -- =====================================================================
--- 03_datos.sql  (GENERADO por generar_datos.py, no editar a mano)
+-- 03_datos.sql
 -- Datos ficticios. Cargar en una base recién creada:
 --     psql -U terapia_user -d terapia -f 03_datos.sql
 -- =====================================================================
@@ -2478,20 +2478,20 @@ INSERT INTO acuerdos (id_sesion, descripcion, fecha_limite, estado, fecha_regist
 (876, 'Anotar situaciones que generan evitación', '2026-10-07', 'cumplido', '2026-09-30 16:00:00');
 
 INSERT INTO usuarios (usuario, contrasena_hash, id_rol, id_terapeuta, activo) VALUES
-('admin', '!', 1, NULL, true),
-('recepcion', '!', 2, NULL, true),
-('auditor', '!', 4, NULL, true),
-('preyes1', '!', 3, 1, true),
-('sgarcia2', '!', 3, 2, true),
-('rrivera3', '!', 3, 3, true),
-('mvillarreal4', '!', 3, 4, true),
-('jdiaz5', '!', 3, 5, true),
-('rrodriguez6', '!', 3, 6, true),
-('hgarza7', '!', 3, 7, true),
-('lmartinez8', '!', 3, 8, true),
-('agarza9', '!', 3, 9, true),
-('mmorales10', '!', 3, 10, true),
-('acruz11', '!', 3, 11, true),
-('mgarcia12', '!', 3, 12, false);
+('admin', 'pbkdf2:sha256:1000000$MEsoEkBK8O6C7xp8$7d20efc2edcd90c7762d0ed3eb80cede25169857bed3d9cbc632a4dd1f2881b7', 1, NULL, true),
+('recepcion', 'pbkdf2:sha256:1000000$V3DzirrJOPcD5AMc$9e730551695e0f6749929b194a3b6713732770870d895eed40cee2d81242070a', 2, NULL, true),
+('auditor', 'pbkdf2:sha256:1000000$vWQuongKSqhXJ3uG$3f04475d2725740a52ebd9cb245ecc2acb07aa36580857c6a65cdbd4ba9011cf', 4, NULL, true),
+('preyes1', 'pbkdf2:sha256:1000000$TUmMjV1mLEBm20Uq$41fd3718fdaa04072ed81f04af3f1078316f1bb8e0a842e6cde454c2f8f42fec', 3, 1, true),
+('sgarcia2', 'pbkdf2:sha256:1000000$6WiMzczCCkIbr3S8$b14f12e62057ac73e048563f5081373c3a6789f2218d5a60f7879ec2271229f4', 3, 2, true),
+('rrivera3', 'pbkdf2:sha256:1000000$gXf5IUcUum1nu3lr$2cca532d83b63db73c037f8254ec9dc5df58d9b3e6a71d4c21974c301e4f23d8', 3, 3, true),
+('mvillarreal4', 'pbkdf2:sha256:1000000$FSG0Sv4svatqHbbW$565d15c38dbc834d131f7484323e671b3b8ae4af47f710d8fb569bb20249fc2b', 3, 4, true),
+('jdiaz5', 'pbkdf2:sha256:1000000$K7WuxhaqMm9htT6D$0543120c92a46ef010896e6d2ed609975f2e229623ec48d210240b9f211b70d6', 3, 5, true),
+('rrodriguez6', 'pbkdf2:sha256:1000000$rvzEpnk1pgweAYEP$3d0b0b4bfeac7663b1507ea8d4cf5fbcefde6ab7c57c679cc73ee3869aebf782', 3, 6, true),
+('hgarza7', 'pbkdf2:sha256:1000000$8uXnuI60fdZfuSbh$18d7d08d9bae432207ff2e327b1d5cde73c68bc26088ea1503593690a399d366', 3, 7, true),
+('lmartinez8', 'pbkdf2:sha256:1000000$ufsAXx8Kf9r6aryV$27e5294c8ebed62ee6104a13a7848133d15b29bda79f82222846993eb88f13c7', 3, 8, true),
+('agarza9', 'pbkdf2:sha256:1000000$32fBjwkoy5b9vi15$157d2230fb0764040e5be7dbb8357d4d14556237fb193ee58a4ac122f281438f', 3, 9, true),
+('mmorales10', 'pbkdf2:sha256:1000000$hWrl0zyCZEq2DNjd$2dab32241059db9bc2e5179f7b47018f2c5dceb6fc489d710c72aac2d33935d4', 3, 10, true),
+('acruz11', 'pbkdf2:sha256:1000000$NAT6D20xWZOfFLpj$6413bad304352e8d2db7ebaedcf6643c3eed2a9d35f561031c9c1ea1188f5b0f', 3, 11, true),
+('mgarcia12', 'pbkdf2:sha256:1000000$nJ5JzHR8JtU2wlLi$22635383c5e35911b3eb0e4a34d371b6ed099204c7f948485bec4fcdcb45928b', 3, 12, false);
 
 COMMIT;

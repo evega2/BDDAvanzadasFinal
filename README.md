@@ -8,16 +8,13 @@ stored procedures con refcursor, `conectar()`, plantillas Jinja y estilos en `st
 ```
 ProyectoFinal/
 ├── app.py                     rutas de Flask, login, roles y manejo de errores
-├── fijar_contrasenas.py       guarda el hash de la contraseña de los usuarios
 ├── alma.env.ejemplo           variables de entorno (copiar como alma.env)
 ├── sql/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
-│   ├── 03_datos.sql           datos ficticios (generados)
-│   ├── 04_procedimientos.sql  7 funciones, 6 vistas de pendientes y 69 stored procedures
-│   ├── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
-│   ├── 06_triggers.sql        7 triggers: bitácora, bloqueo de sesión cerrada, historial
-│   └── generar_datos.py       vuelve a generar 03_datos.sql
+│   ├── 03_datos.sql           datos ficticios, incluidos los usuarios de prueba
+│   ├── 04_procedimientos.sql  10 funciones, 6 vistas de pendientes y 69 stored procedures
+│   └── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
 ├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
 └── static/
     ├── css/estilo.css
@@ -33,7 +30,10 @@ ProyectoFinal/
 | terapeuta | `preyes1`, `sgarcia2`, ... | solo sus pacientes, casos, planes y sesiones |
 | auditor | `auditor` | consultas y bitácora |
 
-Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contrasenas.py`.
+Todos los usuarios de prueba tienen la misma contraseña, que se comparte por separado con el
+equipo (en `03_datos.sql` solo está su hash). Después de entrar, cada quien puede cambiarla con
+un clic en su nombre de usuario, y el administrador puede ponerle una nueva a cualquiera desde
+**Usuarios**. `mgarcia12` está desactivado a propósito y no puede entrar.
 
 ## Instalación en la VM
 
@@ -65,8 +65,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
    sudo -u postgres psql -v clave="$DB_PASSWORD" < 01_crear_bd.sql
    ```
 
-4. Carga los scripts en este orden (los triggers van al final para que la carga de datos no
-   llene la bitácora):
+4. Carga los scripts en este orden:
 
    ```bash
    export PGPASSWORD=$DB_PASSWORD
@@ -74,20 +73,12 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
    psql -U terapia_user -d terapia -f 03_datos.sql
    psql -U terapia_user -d terapia -f 04_procedimientos.sql
    psql -U terapia_user -d terapia -f 05_vistas.sql
-   psql -U terapia_user -d terapia -f 06_triggers.sql
    ```
 
-5. Fija las contraseñas de los usuarios (pide la contraseña sin mostrarla):
+5. Arranca la aplicación:
 
    ```bash
    cd ~/Proyectos/ProyectoFinal
-   python3 fijar_contrasenas.py            # todos los usuarios
-   python3 fijar_contrasenas.py admin      # solo uno
-   ```
-
-6. Arranca la aplicación:
-
-   ```bash
    export FLASK_APP=app.py
    flask run --host=0.0.0.0
    ```
@@ -103,7 +94,7 @@ Las tablas cambiaron (ahora son 26), así que hay que recrear la base:
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"
 ```
 
-y repetir los pasos 2 a 5. Borra también la carpeta vieja del proyecto antes de extraer la nueva.
+y repetir los pasos 2 a 4. Borra también la carpeta vieja del proyecto antes de extraer la nueva.
 
 ## MongoDB (pendiente)
 
@@ -127,13 +118,12 @@ no basta: cualquiera que ya clonó el repositorio la tiene, por eso hay que camb
    que la VM.
 2. En la instancia: crea el usuario `terapia_user` (con contraseña nueva) y la base `terapia`.
 3. En Conexiones > Redes, autoriza la IP externa de la VM (o usa IP privada en la misma VPC).
-4. Desde la VM carga los scripts 02 a 06 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
+4. Desde la VM carga los scripts 02 a 05 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
    (el 01 no se usa: el usuario y la base se crean en la consola).
-5. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL y vuelve a correr `fijar_contrasenas.py`.
+5. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL.
 
-## Volver a generar los datos
+## Datos de prueba
 
 `03_datos.sql` no trae los id: los asigna `IDENTITY`, así que solo funciona en una base vacía.
-Para otros datos, cambia `random.seed(2026)` en `generar_datos.py` y corre
-`python3 generar_datos.py` dentro de `sql/`. Las fechas se calculan a partir del día en que se
-genera el archivo.
+Las fechas de las sesiones se generaron el 18/10/2026: las de "hoy" y "próximas" se van quedando
+en el pasado conforme pasan los días.

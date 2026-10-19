@@ -908,7 +908,7 @@ def finalizar_asignacion(id_asignacion):
   acceso = revisar_acceso(['administrador', 'recepcion'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_finalizaasignacion(%s)", (id_asignacion,),
+  ejecutar("CALL sp_finalizaasignacion(%s, %s)", (id_asignacion, session['id_usuario']),
            'Caso cerrado: se cerró su plan y se cancelaron sus sesiones futuras.')
   return redirect(url_for('asignaciones'))
 

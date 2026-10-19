@@ -304,19 +304,6 @@ td form select { min-width: 140px; padding: 4px 6px; }
 .sin-salto { white-space: nowrap; }
 .nota { color: var(--suave); font-size: 13px; }
 
-/* ---------- Pie de página con el aviso de uso ---------- */
-.pie {
-  margin-top: 40px;
-  padding-top: 16px;
-  border-top: 1px solid var(--linea);
-  font-size: 13px;
-  color: var(--suave);
-  max-width: 900px;
-}
-
-.pie p { margin: 0 0 6px; }
-.pie b { color: var(--texto); }
-
 /* ---------- Cuenta del usuario en la barra ---------- */
 .cuenta {
   margin-left: auto;

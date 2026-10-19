@@ -18,7 +18,7 @@ ProyectoFinal/
 │   ├── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
 │   ├── 06_triggers.sql        7 triggers: bitácora, bloqueo de sesión cerrada, historial
 │   └── generar_datos.py       vuelve a generar 03_datos.sql
-├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
+├── templates/                 23 plantillas (cada una trae su barra de navegación y sus mensajes)
 └── static/
     ├── css/estilo.css
     └── js/validaciones.js

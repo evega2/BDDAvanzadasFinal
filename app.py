@@ -17,18 +17,12 @@ app.secret_key = os.environ['SECRET_KEY']
 
 
 def conectar():
-  conexion = psycopg.connect(
+  return psycopg.connect(
     host=DB_HOST,
     dbname=DB_NAME,
     user=DB_USER,
     password=DB_PASSWORD
   )
-  # Los triggers de bitacora leen este valor para saber que usuario hizo el cambio
-  if 'id_usuario' in session:
-    cur = conexion.cursor()
-    cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id_usuario']),))
-    cur.close()
-  return conexion
 
 
 # =====================================================================
@@ -46,8 +40,13 @@ def revisar_acceso(roles):
     flash('Inicia sesión para continuar.', 'aviso')
     return redirect(url_for('login', siguiente=request.path))
   # Se pregunta a la base en cada pagina: si el administrador desactiva la cuenta,
-  # el usuario pierde el acceso aunque ya hubiera iniciado sesion
-  if not usuario_activo(session['id_usuario']):
+  # el usuario pierde el acceso aunque ya hubiera iniciado sesion.
+  # Es la primera consulta de cada pagina privada: si PostgreSQL no responde, se avisa aqui.
+  try:
+    activo = usuario_activo(session['id_usuario'])
+  except psycopg.OperationalError:
+    return sin_conexion()
+  if not activo:
     session.clear()
     flash('Tu usuario fue desactivado. Habla con el administrador.', 'error')
     return redirect(url_for('login'))
@@ -150,7 +149,11 @@ MENSAJES_UNICOS = {
 # Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION o se viola una
 # restriccion, hace rollback (no queda nada a medias) y muestra el error con flash.
 def ejecutar(sql, parametros, mensaje_exito):
-  conexion = conectar()
+  try:
+    conexion = conectar()
+  except psycopg.OperationalError:
+    flash('No hay conexión con la base de datos; no se guardó nada.', 'error')
+    return False
   cur = conexion.cursor()
   try:
     cur.execute(sql, parametros)
@@ -175,15 +178,14 @@ def ejecutar(sql, parametros, mensaje_exito):
   return False
 
 
-# Si PostgreSQL no responde, se muestra una pagina de error en lugar del error de Python
-@app.errorhandler(psycopg.OperationalError)
-def error_conexion(e):
+# Pagina de error cuando PostgreSQL no responde (en lugar del error de Python)
+def sin_conexion():
   return render_template('error.html', Titulo='Sin conexión con la base de datos',
                          Mensaje='Revisa que PostgreSQL esté encendido y que las variables DB_* sean correctas.'), 503
 
 
-@app.errorhandler(404)
-def no_encontrado(e):
+# Pagina de error cuando el registro que se pide no existe
+def no_encontrado():
   return render_template('error.html', Titulo='Página no encontrada',
                          Mensaje='La dirección no existe o el registro fue eliminado.'), 404
 
@@ -199,7 +201,10 @@ def login():
   usuario = request.form['usuario'].strip()
   contrasena = request.form['contrasena']
 
-  conexion = conectar()
+  try:
+    conexion = conectar()
+  except psycopg.OperationalError:
+    return sin_conexion()
   cur = conexion.cursor()
   cur.execute("CALL sp_login(%s, NULL)", (usuario,))
   cur.execute("FETCH ALL FROM cursor_login")
@@ -495,7 +500,7 @@ def editar(id_paciente):
   conexion.close()
 
   if Paciente is None:
-    return no_encontrado(None)
+    return no_encontrado()
   return render_template('actualizar.html', Paciente=Paciente)
 
 
@@ -569,7 +574,7 @@ def expediente(id_paciente):
   if Resumen is None:
     cur.close()
     conexion.close()
-    return no_encontrado(None)
+    return no_encontrado()
 
   cur.execute("CALL sp_objetivospaciente(%s, NULL)", (id_paciente,))
   cur.execute("FETCH ALL FROM cursor_objetivos")
@@ -702,7 +707,7 @@ def terapeuta(id_terapeuta):
   conexion.close()
 
   if Terapeuta is None:
-    return no_encontrado(None)
+    return no_encontrado()
   return render_template('terapeuta.html', Terapeuta=Terapeuta, Casos=Casos)
 
 
@@ -788,7 +793,7 @@ def editar_terapeuta(id_terapeuta):
   conexion.close()
 
   if Terapeuta is None:
-    return no_encontrado(None)
+    return no_encontrado()
   return render_template('editar_terapeuta.html', Terapeuta=Terapeuta, Areas=obtener_areas())
 
 
@@ -903,7 +908,7 @@ def finalizar_asignacion(id_asignacion):
   acceso = revisar_acceso(['administrador', 'recepcion'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_finalizaasignacion(%s)", (id_asignacion,),
+  ejecutar("CALL sp_finalizaasignacion(%s, %s)", (id_asignacion, session['id_usuario']),
            'Caso cerrado: se cerró su plan y se cancelaron sus sesiones futuras.')
   return redirect(url_for('asignaciones'))
 
@@ -1173,7 +1178,8 @@ def estado_sesion(id_sesion):
     # cerrar una sesion es registrar que se dio la terapia: lo hace el terapeuta
     flash('Recepción puede confirmar, cancelar o marcar inasistencia; cerrar la sesión le toca al terapeuta.', 'error')
   else:
-    ejecutar("CALL sp_actualizaestadosesion(%s, %s)", (id_sesion, estado), 'Estado de la sesión actualizado.')
+    ejecutar("CALL sp_actualizaestadosesion(%s, %s, %s)", (id_sesion, estado, session['id_usuario']),
+             'Estado de la sesión actualizado.')
 
   return redirect(regreso)
 
@@ -1188,7 +1194,7 @@ def sesion(id_sesion):
     return acceso
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None:
-    return no_encontrado(None)
+    return no_encontrado()
   if not sesion_permitida(Sesion):
     flash('Esa sesión no es de tus casos.', 'error')
     return redirect(url_for('sesiones'))
@@ -1319,49 +1325,60 @@ def bitacora():
   acceso = revisar_acceso(['administrador', 'auditor'])
   if acceso:
     return acceso
-  tabla = request.args.get('tabla') or None
-
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerbitacora(%s, NULL)", (tabla,))
+  cur.execute("CALL sp_obtenerbitacora(NULL)")
   cur.execute("FETCH ALL FROM cursor_bitacora")
   Registros = cur.fetchall()
 
   cur.close()
   conexion.close()
 
-  return render_template('bitacora.html', Registros=Registros, Tabla=tabla)
+  return render_template('bitacora.html', Registros=Registros)
 
 
-# Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion)
+# Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion, columnas)
 CONSULTAS = [
   ('v_sesiones_detalle', 'INNER JOIN', 'Sesiones de esta semana',
-   'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.'),
+   'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.',
+   ['Sesión', 'Fecha', 'Código', 'Paciente', 'Terapeuta', 'Área', 'Número', 'Estado']),
   ('v_pacientes_caso', 'LEFT JOIN', 'Pacientes y su caso activo',
-   'Todos los pacientes aparecen; si no tienen caso activo, las columnas del terapeuta quedan vacías.'),
+   'Todos los pacientes aparecen; si no tienen caso activo, las columnas del terapeuta quedan vacías.',
+   ['Código', 'Paciente', 'Estado', 'Terapeuta', 'Caso desde']),
   ('v_carga_terapeutas', 'RIGHT JOIN', 'Carga de cada terapeuta',
-   'La tabla de la derecha (terapeutas) se conserva completa: los que no tienen casos salen con 0.'),
+   'La tabla de la derecha (terapeutas) se conserva completa: los que no tienen casos salen con 0.',
+   ['Terapeuta', 'Estado', 'Casos activos']),
   ('v_sin_pareja', 'FULL OUTER JOIN', 'Pacientes sin terapeuta y terapeutas sin pacientes',
-   'Conserva las filas sin pareja de los dos lados (paciente sin caso o terapeuta sin pacientes) y se queda solo con ellas.'),
+   'Conserva las filas sin pareja de los dos lados (paciente sin caso o terapeuta sin pacientes) y se queda solo con ellas.',
+   ['Paciente sin terapeuta', 'Terapeuta sin pacientes']),
   ('v_sesiones_mes_terapeuta', 'CROSS JOIN', 'Sesiones por terapeuta en cada mes del año',
-   'Combina cada terapeuta con cada mes (tabla meses) para que los meses sin sesiones aparezcan con 0.'),
+   'Combina cada terapeuta con cada mes (tabla meses) para que los meses sin sesiones aparezcan con 0.',
+   ['Terapeuta', 'Mes', 'Sesiones cerradas']),
   ('v_intervalo_sesiones', 'SELF JOIN', 'Días entre sesiones consecutivas',
-   'Une la tabla sesiones consigo misma: la sesión n con la n + 1 del mismo caso.'),
+   'Une la tabla sesiones consigo misma: la sesión n con la n + 1 del mismo caso.',
+   ['Código', 'Paciente', 'Pares de sesiones', 'Promedio de días', 'Máximo de días']),
   ('v_resumen_areas', 'Agregaciones', 'Resumen por área',
-   'COUNT, SUM, AVG, MIN y MAX agrupados por área con GROUP BY.'),
+   'COUNT, SUM, AVG, MIN y MAX agrupados por área con GROUP BY.',
+   ['Área', 'Terapeutas', 'Sesiones cerradas', 'Minutos totales', 'Duración promedio', 'Primera sesión', 'Última sesión']),
   ('v_pacientes_sobre_promedio', 'Subconsulta', 'Pacientes por encima del promedio de sesiones',
-   'El HAVING compara contra el promedio que calcula una subconsulta.'),
+   'El HAVING compara contra el promedio que calcula una subconsulta.',
+   ['Código', 'Paciente', 'Sesiones cerradas']),
   ('v_terapeutas_sin_sesiones_mes', 'Subconsulta NOT IN', 'Terapeutas sin sesiones este mes',
-   'La subconsulta lista a los terapeutas con sesiones cerradas este mes; salen los activos que no están en esa lista.'),
+   'La subconsulta lista a los terapeutas con sesiones cerradas este mes; salen los activos que no están en esa lista.',
+   ['Terapeuta', 'Área']),
   ('v_adherencia_terapeuta', 'CTE (WITH)', 'Adherencia por terapeuta',
-   'Dos consultas con nombre (programadas y asistidas) que se usan como tablas en la consulta final.'),
+   'Dos consultas con nombre (programadas y asistidas) que se usan como tablas en la consulta final.',
+   ['Terapeuta', 'Programadas', 'Asistidas', 'Adherencia %']),
   ('v_ranking_terapeutas', 'ROW_NUMBER, RANK, DENSE_RANK, SUM OVER', 'Ranking de terapeutas (90 días)',
-   'Fíjate en los empates: RANK salta posiciones y DENSE_RANK no.'),
+   'Fíjate en los empates: RANK salta posiciones y DENSE_RANK no.',
+   ['ROW_NUMBER', 'RANK', 'DENSE_RANK', 'Terapeuta', 'Área', 'Sesiones', 'Total (SUM OVER)']),
   ('v_evolucion_objetivos', 'LAG, LEAD, AVG OVER', 'Evolución de cada objetivo',
-   'Cada medición junto a la anterior y la siguiente del mismo objetivo, con el promedio acumulado.'),
+   'Cada medición junto a la anterior y la siguiente del mismo objetivo, con el promedio acumulado.',
+   ['Objetivo', 'Descripción', 'Fecha', 'Valor', 'Anterior (LAG)', 'Siguiente (LEAD)', 'Promedio acumulado (AVG OVER)']),
   ('v_ultima_sesion_paciente', 'Vista', 'Última sesión de cada paciente',
-   'Paciente con la fecha de su última sesión cerrada y los días que han pasado.'),
+   'Paciente con la fecha de su última sesión cerrada y los días que han pasado.',
+   ['Código', 'Paciente', 'Última sesión', 'Días sin sesión']),
 ]
 
 
@@ -1378,7 +1395,7 @@ def consultas():
     if consulta[0] == vista:
       Consulta = consulta
   if Consulta is None:
-    return no_encontrado(None)
+    return no_encontrado()
 
   conexion = conectar()
   cur = conexion.cursor()
@@ -1386,17 +1403,9 @@ def consultas():
   cur.execute("SELECT * FROM " + vista)
   Filas = cur.fetchall()
 
-  # Nombres de las columnas de la vista, para el encabezado de la tabla
-  Columnas = []
-  for columna in cur.description:
-    Columnas.append(columna.name)
-
-  # El SQL de la vista, tal como lo guarda PostgreSQL
-  cur.execute("SELECT pg_get_viewdef(%s::regclass, true)", (vista,))
-  Sql = cur.fetchone()[0]
-
   cur.close()
   conexion.close()
 
+  # Consulta[4] son los titulos de las columnas de la vista
   return render_template('consultas.html', Consultas=CONSULTAS, Consulta=Consulta,
-                         Columnas=Columnas, Filas=Filas, Total=len(Filas), Sql=Sql)
+                         Filas=Filas, Total=len(Filas))

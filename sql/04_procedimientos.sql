@@ -331,7 +331,6 @@ END;
 $$;
 
 CREATE PROCEDURE sp_obtenerbitacora(
-   IN p_tabla VARCHAR(50),
    OUT p_bitacora REFCURSOR
 )
 LANGUAGE plpgsql
@@ -346,7 +345,6 @@ BEGIN
              lower(b.operacion)
       FROM bitacora b
       LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
-      WHERE p_tabla IS NULL OR b.tabla = p_tabla
       ORDER BY b.fecha DESC, b.id_bitacora DESC
       LIMIT 200;
 END;
@@ -1093,8 +1091,11 @@ BEGIN
 END;
 $$;
 
+-- Cierra el caso, cierra su plan y cancela sus sesiones futuras.
+-- Las sesiones canceladas quedan en historial_estados_sesion con el usuario que cerro el caso.
 CREATE PROCEDURE sp_finalizaasignacion(
-   IN p_id_asignacion BIGINT
+   IN p_id_asignacion BIGINT,
+   IN p_id_usuario BIGINT
 )
 LANGUAGE plpgsql
 AS $$
@@ -1116,6 +1117,14 @@ BEGIN
          estado = 'cerrado'
      WHERE id_asignacion = p_id_asignacion
        AND estado = 'vigente';
+
+    -- Primero se anota en el historial cada sesion que se va a cancelar (con su estado actual)
+    INSERT INTO historial_estados_sesion (id_sesion, estado_anterior, estado_nuevo, id_usuario)
+    SELECT id_sesion, estado, 'cancelada', p_id_usuario
+      FROM sesiones
+     WHERE id_asignacion = p_id_asignacion
+       AND fecha_hora > CURRENT_TIMESTAMP
+       AND estado IN ('programada', 'confirmada');
 
     UPDATE sesiones SET
          estado = 'cancelada'
@@ -1596,11 +1605,12 @@ BEGIN
 END;
 $$;
 
--- Una sesion cerrada no se modifica (el trigger trg_sesion_cerrada tambien lo impide)
--- y una sesion que todavia no empieza no se puede cerrar
+-- Una sesion cerrada no se modifica y una sesion que todavia no empieza no se puede cerrar.
+-- Cada cambio de estado queda en historial_estados_sesion con el usuario que lo hizo.
 CREATE PROCEDURE sp_actualizaestadosesion(
    IN p_id_sesion BIGINT,
-   IN p_estado VARCHAR(20)
+   IN p_estado VARCHAR(20),
+   IN p_id_usuario BIGINT
 )
 LANGUAGE plpgsql
 AS $$
@@ -1634,7 +1644,20 @@ BEGIN
         RAISE EXCEPTION 'El terapeuta ya tiene otra sesión en ese horario';
     END IF;
 
-    UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;
+    -- La condicion estado <> 'cerrada' se vuelve a revisar al momento de actualizar:
+    -- si otro usuario cerro la sesion mientras tanto, no se cambia nada
+    UPDATE sesiones SET estado = p_estado
+     WHERE id_sesion = p_id_sesion
+       AND estado <> 'cerrada';
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La sesión ya está cerrada y no se puede modificar';
+    END IF;
+
+    IF v_estado <> p_estado THEN
+        INSERT INTO historial_estados_sesion (id_sesion, estado_anterior, estado_nuevo, id_usuario)
+        VALUES (p_id_sesion, v_estado, p_estado, p_id_usuario);
+    END IF;
 END;
 $$;
 
@@ -1704,7 +1727,13 @@ BEGIN
          motivo = p_motivo,
          observaciones = p_observaciones,
          proxima_accion = p_proxima
-     WHERE id_sesion = p_id_sesion;
+     WHERE id_sesion = p_id_sesion
+       AND estado <> 'cerrada';
+
+    -- Si otro usuario cerro la sesion mientras tanto, el UPDATE no encontro la fila
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La sesión ya está cerrada y no se puede modificar';
+    END IF;
 END;
 $$;
 

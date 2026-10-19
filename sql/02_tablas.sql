@@ -225,7 +225,7 @@ CREATE TABLE actividades_sesion (
   CONSTRAINT fk_actividades_objetivo FOREIGN KEY (id_objetivo) REFERENCES objetivos (id_objetivo)
 );
 
--- Cada cambio de estado de una sesion (lo llena el trigger trg_historial_estado)
+-- Cada cambio de estado de una sesion (lo llena sp_actualizaestadosesion)
 CREATE TABLE historial_estados_sesion (
   id_historial     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_sesion        BIGINT      NOT NULL,
@@ -239,7 +239,7 @@ CREATE TABLE historial_estados_sesion (
   CONSTRAINT fk_historial_usuario  FOREIGN KEY (id_usuario)      REFERENCES usuarios (id_usuario)
 );
 
--- Operaciones de los usuarios (la llenan los triggers de 06_triggers.sql y el login)
+-- Inicios y cierres de sesion de los usuarios (la llena sp_registraacceso)
 CREATE TABLE bitacora (
   id_bitacora  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_usuario   BIGINT,

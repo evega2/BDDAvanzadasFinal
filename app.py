@@ -35,8 +35,9 @@ def conectar():
 # Inicio de sesion, roles y manejo de errores
 # =====================================================================
 
-# Revisa que haya una sesion iniciada y, si se dan roles, que el usuario tenga uno de ellos.
-# Regresa la redireccion que toca, o None si puede pasar. Cada ruta privada empieza con:
+# Revisa que haya una sesion iniciada, que la cuenta siga activa y, si se dan roles, que el
+# usuario tenga uno de ellos. Regresa la redireccion que toca, o None si puede pasar.
+# Cada ruta privada empieza con:
 #   acceso = revisar_acceso(['administrador', 'recepcion'])     ([] = cualquier usuario)
 #   if acceso:
 #     return acceso
@@ -44,10 +45,26 @@ def revisar_acceso(roles):
   if 'id_usuario' not in session:
     flash('Inicia sesión para continuar.', 'aviso')
     return redirect(url_for('login', siguiente=request.path))
+  # Se pregunta a la base en cada pagina: si el administrador desactiva la cuenta,
+  # el usuario pierde el acceso aunque ya hubiera iniciado sesion
+  if not usuario_activo(session['id_usuario']):
+    session.clear()
+    flash('Tu usuario fue desactivado. Habla con el administrador.', 'error')
+    return redirect(url_for('login'))
   if roles and session['rol'] not in roles:
     flash('Tu usuario no tiene acceso a esa sección.', 'error')
     return redirect(url_for('principal'))
   return None
+
+
+def usuario_activo(id_usuario):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_usuario_activo(%s)", (id_usuario,))
+  activo = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return activo
 
 
 # Un terapeuta solo ve lo suyo: los SP reciben su id. Los demas roles mandan NULL (todo).
@@ -99,12 +116,31 @@ def paciente_de_sesion(id_sesion):
   return id_paciente
 
 
+def paciente_de_asignacion(id_asignacion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_paciente_asignacion(%s)", (id_asignacion,))
+  id_paciente = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return id_paciente
+
+
+def paciente_de_plan(id_plan):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_paciente_plan(%s)", (id_plan,))
+  id_paciente = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return id_paciente
+
+
 # Mensajes para las restricciones UNIQUE de las tablas
 MENSAJES_UNICOS = {
   'uq_terapeutas_cedula': 'Ya hay un terapeuta con esa cédula profesional.',
   'uq_terapeutas_email': 'Ya hay un terapeuta con ese email.',
-  'uq_usuarios_nombre': 'Ese nombre de usuario ya existe.',
-  'uq_usuarios_email': 'Ya hay un usuario con ese email.',
+  'uq_usuarios_usuario': 'Ese nombre de usuario ya existe.',
   'uq_asignacion_activa': 'El paciente ya tiene un caso activo.',
   'uq_plan_vigente': 'Este caso ya tiene un plan vigente.',
 }
@@ -316,10 +352,12 @@ def principal():
     return redirect(url_for('consultas'))
 
   terapeuta = filtro_terapeuta()
+  # Recepcion no ve informacion clinica: ni acuerdos ni objetivos de los pacientes
+  clinico = session['rol'] != 'recepcion'
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_resumeninicio(%s, NULL)", (terapeuta,))
+  cur.execute("CALL sp_resumeninicio(%s, %s, NULL)", (terapeuta, clinico))
   cur.execute("FETCH ALL FROM cursor_inicio")
   Resumen = cur.fetchone()
 
@@ -336,9 +374,11 @@ def principal():
   cur.execute("FETCH ALL FROM cursor_pendsinsesion")
   PendSinSesion = cur.fetchall()
 
-  cur.execute("CALL sp_pendacuerdos(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendacuerdos")
-  PendAcuerdos = cur.fetchall()
+  PendAcuerdos = []
+  if clinico:
+    cur.execute("CALL sp_pendacuerdos(%s, NULL)", (terapeuta,))
+    cur.execute("FETCH ALL FROM cursor_pendacuerdos")
+    PendAcuerdos = cur.fetchall()
 
   cur.execute("CALL sp_pendsinplan(%s, NULL)", (terapeuta,))
   cur.execute("FETCH ALL FROM cursor_pendsinplan")
@@ -348,9 +388,11 @@ def principal():
   cur.execute("FETCH ALL FROM cursor_pendplanes")
   PendPlanes = cur.fetchall()
 
-  cur.execute("CALL sp_pendobjetivos(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendobjetivos")
-  PendObjetivos = cur.fetchall()
+  PendObjetivos = []
+  if clinico:
+    cur.execute("CALL sp_pendobjetivos(%s, NULL)", (terapeuta,))
+    cur.execute("FETCH ALL FROM cursor_pendobjetivos")
+    PendObjetivos = cur.fetchall()
 
   cur.close()
   conexion.close()
@@ -408,6 +450,10 @@ def registra():
   if acceso:
     return acceso
   errores = validar_paciente(request.form)
+  # el checkbox del consentimiento solo llega en el formulario si se marco
+  tratamiento = 'acepta_tratamiento' in request.form
+  if not tratamiento:
+    errores.append('El paciente debe aceptar el consentimiento de tratamiento.')
   if errores:
     mostrar_errores(errores)
     return render_template('insertar.html', Datos=request.form)
@@ -424,8 +470,8 @@ def registra():
   # el checkbox manda 'true' si se marcó; si no, llega el campo oculto con 'false'
   anonimo = request.form['acepta_anonimo']
 
-  if ejecutar("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, anonimo),
+  if ejecutar("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, tratamiento, anonimo),
               'Paciente registrado.'):
     return redirect(url_for('pacientes'))
   # si el SP rechazo el registro (por ejemplo, un duplicado) se regresa al formulario con los datos
@@ -915,6 +961,11 @@ def registra_plan():
   enfoque = request.form['enfoque'].strip() or None
   fecha_revision = request.form['fecha_revision']
 
+  id_paciente = paciente_de_asignacion(id_asignacion)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Ese caso no es de tus pacientes.', 'error')
+    return redirect(url_for('planes'))
+
   if not objetivo_general:
     flash('Escribe el objetivo general.', 'error')
     return redirect(url_for('insertar_plan'))
@@ -954,6 +1005,11 @@ def registra_objetivo():
   inicial = request.form['valor_inicial']
   meta = request.form['valor_meta']
   fecha_obj = request.form['fecha_objetivo'] or None
+
+  id_paciente = paciente_de_plan(id_plan)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Ese plan no es de tus pacientes.', 'error')
+    return redirect(url_for('planes'))
 
   if not descripcion or not indicador:
     flash('Descripción e indicador son obligatorios.', 'error')
@@ -1063,6 +1119,11 @@ def registra_sesion():
   duracion = request.form['duracion_min']
   modalidad = request.form['modalidad']
   motivo = request.form['motivo'].strip() or None
+
+  id_paciente = paciente_de_asignacion(id_asignacion)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Ese caso no es de tus pacientes.', 'error')
+    return redirect(url_for('sesiones'))
 
   try:
     if datetime.fromisoformat(fecha_hora) < datetime.now():

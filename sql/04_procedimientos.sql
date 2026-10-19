@@ -134,6 +134,56 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION fn_paciente_asignacion(p_id_asignacion BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_paciente BIGINT;
+BEGIN
+    SELECT id_paciente INTO v_paciente
+      FROM asignaciones
+     WHERE id_asignacion = p_id_asignacion;
+
+    RETURN v_paciente;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_paciente_plan(p_id_plan BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_paciente BIGINT;
+BEGIN
+    SELECT a.id_paciente INTO v_paciente
+      FROM planes_terapeuticos pl
+      JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
+     WHERE pl.id_plan = p_id_plan;
+
+    RETURN v_paciente;
+END;
+$$;
+
+-- Un usuario puede seguir usando su sesion solo si su cuenta sigue activa.
+-- Flask la revisa en cada pagina privada, asi que desactivar una cuenta corta el acceso de inmediato.
+CREATE OR REPLACE FUNCTION fn_usuario_activo(p_id_usuario BIGINT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_activo BOOLEAN;
+BEGIN
+    SELECT activo INTO v_activo FROM usuarios WHERE id_usuario = p_id_usuario;
+
+    IF v_activo IS NULL THEN
+        RETURN false;
+    END IF;
+
+    RETURN v_activo;
+END;
+$$;
+
 -- Dos sesiones del mismo terapeuta se traslapan si una empieza antes de que termine la otra
 CREATE OR REPLACE FUNCTION fn_hay_traslape(
     p_id_asignacion BIGINT,
@@ -382,6 +432,7 @@ END;
 $$;
 
 -- Registra al paciente y su consentimiento en la misma transaccion.
+-- Sin consentimiento de tratamiento no se registra.
 -- Rechaza un posible duplicado: mismo nombre completo y misma fecha de nacimiento.
 CREATE PROCEDURE sp_insertapaciente(
    IN p_nombres VARCHAR(100),
@@ -393,6 +444,7 @@ CREATE PROCEDURE sp_insertapaciente(
    IN p_dir TEXT,
    IN p_contacto VARCHAR(150),
    IN p_tel_emergencia VARCHAR(30),
+   IN p_acepta_tratamiento BOOLEAN,
    IN p_acepta_anonimo BOOLEAN
 )
 LANGUAGE plpgsql
@@ -401,6 +453,10 @@ DECLARE
     v_id_paciente BIGINT;
     v_duplicado   VARCHAR(20);
 BEGIN
+    IF p_acepta_tratamiento IS NULL OR p_acepta_tratamiento = false THEN
+        RAISE EXCEPTION 'El paciente debe aceptar el consentimiento de tratamiento';
+    END IF;
+
     IF p_fecha > CURRENT_DATE THEN
         RAISE EXCEPTION 'La fecha de nacimiento no puede ser futura';
     END IF;
@@ -422,7 +478,7 @@ BEGIN
     RETURNING id_paciente INTO v_id_paciente;
 
     INSERT INTO consentimientos (id_paciente, acepta_tratamiento, acepta_uso_anonimizado)
-    VALUES (v_id_paciente, true, p_acepta_anonimo);
+    VALUES (v_id_paciente, p_acepta_tratamiento, p_acepta_anonimo);
 END;
 $$;
 
@@ -1549,10 +1605,14 @@ CREATE PROCEDURE sp_actualizaestadosesion(
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_estado VARCHAR(20);
-    v_fecha  TIMESTAMP;
+    v_estado     VARCHAR(20);
+    v_fecha      TIMESTAMP;
+    v_duracion   INTEGER;
+    v_asignacion BIGINT;
 BEGIN
-    SELECT estado, fecha_hora INTO v_estado, v_fecha FROM sesiones WHERE id_sesion = p_id_sesion;
+    SELECT estado, fecha_hora, duracion_min, id_asignacion
+      INTO v_estado, v_fecha, v_duracion, v_asignacion
+      FROM sesiones WHERE id_sesion = p_id_sesion;
 
     IF v_estado IS NULL THEN
         RAISE EXCEPTION 'No existe la sesión %', p_id_sesion;
@@ -1564,6 +1624,14 @@ BEGIN
 
     IF p_estado IN ('cerrada', 'no_asistio', 'en_curso') AND v_fecha > CURRENT_TIMESTAMP + INTERVAL '30 minutes' THEN
         RAISE EXCEPTION 'La sesión todavía no empieza; solo puede quedar programada, confirmada o cancelada';
+    END IF;
+
+    -- Si una sesion cancelada (o no asistida) se vuelve a activar, su horario pudo haberse
+    -- ocupado mientras tanto: se revisa el traslape igual que al programarla
+    IF (v_estado = 'cancelada' OR v_estado = 'no_asistio')
+       AND p_estado IN ('programada', 'confirmada', 'en_curso')
+       AND fn_hay_traslape(v_asignacion, v_fecha, v_duracion, p_id_sesion) THEN
+        RAISE EXCEPTION 'El terapeuta ya tiene otra sesión en ese horario';
     END IF;
 
     UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;
@@ -2010,8 +2078,10 @@ END;
 $$;
 
 -- Indicadores de la pagina de inicio y cuantos pendientes hay de cada tipo
+-- p_clinico: false para recepcion, que no ve acuerdos ni objetivos (informacion clinica)
 CREATE PROCEDURE sp_resumeninicio(
    IN p_id_terapeuta BIGINT,
+   IN p_clinico BOOLEAN,
    OUT p_resumen REFCURSOR
 )
 LANGUAGE plpgsql
@@ -2076,6 +2146,11 @@ BEGIN
     SELECT COUNT(*) INTO v_sinplan   FROM v_pend_sinplan   WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta;
     SELECT COUNT(*) INTO v_planes    FROM v_pend_planes    WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta;
     SELECT COUNT(*) INTO v_objetivos FROM v_pend_objetivos WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta;
+
+    IF NOT p_clinico THEN
+        v_acuerdos := 0;
+        v_objetivos := 0;
+    END IF;
 
     OPEN p_resumen FOR
       SELECT v_pacientes, v_casos, v_hoy, v_semana, v_adherencia, v_sinasignar,

@@ -97,7 +97,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
 
 ## Pasar de la versión anterior
 
-Las tablas cambiaron (26 en lugar de 13), así que hay que recrear la base:
+Las tablas cambiaron (ahora son 26), así que hay que recrear la base:
 
 ```bash
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"

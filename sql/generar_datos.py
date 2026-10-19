@@ -86,23 +86,35 @@ sql.append('-- =================================================================
 sql.append('BEGIN;')
 sql.append('')
 
-# --- Catálogos de texto para la pantalla -------------------------------
-ETIQUETAS = [
-  ('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta'),
-  ('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado'),
-  ('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado'),
-  ('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'), ('descartado', 'Descartado'),
-  ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado'),
-  ('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
-  ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió'),
-  ('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica'),
-  ('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado'),
+# --- Catálogos (valor que se guarda, texto que se muestra) ------------
+CATALOGOS = [
+  ('generos', [('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado')]),
+  ('estados_paciente', [('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta')]),
+  ('estados_terapeuta', [('activo', 'Activo'), ('inactivo', 'Inactivo')]),
+  ('estados_asignacion', [('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado')]),
+  ('estados_plan', [('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado')]),
+  ('estados_objetivo', [('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'),
+                        ('descartado', 'Descartado')]),
+  ('estados_sesion', [('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
+                      ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió')]),
+  ('estados_acuerdo', [('pendiente', 'Pendiente'), ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado')]),
+  ('modalidades', [('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica')]),
+]
+ROLES = [
+  ('administrador', 'Administra usuarios y catálogos; ve indicadores generales sin contenido clínico'),
+  ('coordinador', 'Registra terapeutas y asigna pacientes; ve indicadores y pendientes'),
+  ('terapeuta', 'Atiende solo a sus pacientes asignados: planes, objetivos, sesiones y acuerdos'),
+  ('recepcion', 'Registra pacientes y programa sesiones; no ve contenido clínico'),
 ]
 DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
          'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-sql.append('INSERT INTO etiquetas (valor, texto) VALUES')
-sql.append(',\n'.join(fila(e) for e in ETIQUETAS) + ';')
+for tabla, valores in CATALOGOS:
+  sql.append('INSERT INTO ' + tabla + ' (valor, texto) VALUES')
+  sql.append(',\n'.join(fila(v) for v in valores) + ';')
+  sql.append('')
+sql.append('INSERT INTO roles (nombre, descripcion) VALUES')
+sql.append(',\n'.join(fila(r) for r in ROLES) + ';')
 sql.append('')
 sql.append('INSERT INTO dias_semana (numero, nombre) VALUES')
 sql.append(',\n'.join(fila((i + 1, d)) for i, d in enumerate(DIAS)) + ';')

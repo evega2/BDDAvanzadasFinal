@@ -74,8 +74,8 @@ BEGIN
       LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN asignaciones x ON x.id_paciente = p.id_paciente
-      LEFT JOIN etiquetas g    ON g.valor = p.genero
-      JOIN etiquetas e         ON e.valor = p.estado
+      LEFT JOIN generos g      ON g.valor = p.genero
+      JOIN estados_paciente e  ON e.valor = p.estado
       GROUP BY p.id_paciente, t.nombres, t.apellidos, g.texto, e.texto
       ORDER BY p.id_paciente;
 END;
@@ -267,7 +267,7 @@ BEGIN
              e.texto, v_total - 10,
              v_objetivos, v_acuerdos
       FROM pacientes p
-      JOIN etiquetas e ON e.valor = p.estado
+      JOIN estados_paciente e ON e.valor = p.estado
       WHERE p.id_paciente = p_id_paciente;
 END;
 $$;
@@ -290,8 +290,8 @@ BEGIN
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas m    ON m.valor = s.modalidad
-      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN modalidades m  ON m.valor = s.modalidad
+      JOIN estados_sesion e ON e.valor = s.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY s.fecha_hora DESC, s.id_sesion DESC
       LIMIT 10;
@@ -316,8 +316,8 @@ BEGIN
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas m    ON m.valor = s.modalidad
-      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN modalidades m  ON m.valor = s.modalidad
+      JOIN estados_sesion e ON e.valor = s.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY s.fecha_hora DESC, s.id_sesion DESC
       OFFSET 10;
@@ -386,7 +386,7 @@ BEGIN
       FROM terapeutas t
       JOIN areas ar            ON ar.id_area = t.id_area
       LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'
-      JOIN etiquetas e         ON e.valor = t.estado
+      JOIN estados_terapeuta e ON e.valor = t.estado
       GROUP BY t.id_terapeuta, ar.nombre, e.texto
       ORDER BY t.id_terapeuta;
 END;
@@ -451,7 +451,7 @@ BEGIN
       FROM asignaciones a
       JOIN pacientes p  ON p.id_paciente = a.id_paciente
       JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas e  ON e.valor = a.estado
+      JOIN estados_asignacion e ON e.valor = a.estado
       WHERE a.estado = 'activa'
       ORDER BY a.fecha_inicio DESC, a.id_asignacion;
 END;
@@ -475,7 +475,7 @@ BEGIN
       FROM asignaciones a
       JOIN pacientes p  ON p.id_paciente = a.id_paciente
       JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas e  ON e.valor = a.estado
+      JOIN estados_asignacion e ON e.valor = a.estado
       WHERE a.estado <> 'activa'
       ORDER BY a.estado, a.fecha_inicio DESC, a.id_asignacion;
 END;
@@ -609,7 +609,7 @@ BEGIN
       JOIN asignaciones a    ON a.id_asignacion = pl.id_asignacion
       JOIN pacientes p       ON p.id_paciente = a.id_paciente
       JOIN terapeutas t      ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas e       ON e.valor = pl.estado
+      JOIN estados_plan e    ON e.valor = pl.estado
       LEFT JOIN objetivos o  ON o.id_plan = pl.id_plan
       GROUP BY pl.id_plan, p.codigo_paciente, p.nombres, p.apellidos,
                t.nombres, t.apellidos, p.id_paciente, e.texto
@@ -771,8 +771,8 @@ BEGIN
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas m    ON m.valor = s.modalidad
-      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN modalidades m  ON m.valor = s.modalidad
+      JOIN estados_sesion e ON e.valor = s.estado
       WHERE s.fecha_hora >= CURRENT_DATE
       ORDER BY s.fecha_hora, s.id_sesion;
 END;
@@ -828,8 +828,8 @@ BEGIN
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas m    ON m.valor = s.modalidad
-      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN modalidades m  ON m.valor = s.modalidad
+      JOIN estados_sesion e ON e.valor = s.estado
       WHERE s.fecha_hora >= CURRENT_DATE - 14
         AND s.fecha_hora < CURRENT_DATE
       ORDER BY s.fecha_hora, s.id_sesion;
@@ -859,8 +859,8 @@ BEGIN
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      JOIN etiquetas m    ON m.valor = s.modalidad
-      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN modalidades m  ON m.valor = s.modalidad
+      JOIN estados_sesion e ON e.valor = s.estado
       JOIN dias_semana d  ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
       WHERE s.fecha_hora >= CURRENT_DATE
         AND s.fecha_hora < CURRENT_DATE + 7
@@ -931,7 +931,7 @@ BEGIN
       FROM acuerdos ac
       JOIN sesiones s     ON s.id_sesion = ac.id_sesion
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      JOIN etiquetas e    ON e.valor = ac.estado
+      JOIN estados_acuerdo e ON e.valor = ac.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY ac.estado DESC, ac.fecha_limite, ac.id_acuerdo;
 END;

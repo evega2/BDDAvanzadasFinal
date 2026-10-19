@@ -1,34 +1,64 @@
+-- =====================================================================
+-- 03_datos.sql  (GENERADO por generar_datos.py, no editar a mano)
+-- Datos ficticios. Cargar en una base recién creada:
+--     psql -U terapia_user -d terapia -f 03_datos.sql
+-- =====================================================================
 BEGIN;
 
-INSERT INTO etiquetas (valor, texto) VALUES
+INSERT INTO generos (valor, texto) VALUES
+('M', 'Masculino'),
+('F', 'Femenino'),
+('O', 'Otro'),
+('NO_ESPECIFICADO', 'No especificado');
+
+INSERT INTO estados_paciente (valor, texto) VALUES
 ('activo', 'Activo'),
 ('inactivo', 'Inactivo'),
-('alta', 'Alta'),
+('alta', 'Alta');
+
+INSERT INTO estados_terapeuta (valor, texto) VALUES
+('activo', 'Activo'),
+('inactivo', 'Inactivo');
+
+INSERT INTO estados_asignacion (valor, texto) VALUES
 ('activa', 'Activo'),
 ('suspendida', 'Suspendido'),
-('finalizada', 'Cerrado'),
+('finalizada', 'Cerrado');
+
+INSERT INTO estados_plan (valor, texto) VALUES
 ('vigente', 'Vigente'),
 ('en_revision', 'En revisión'),
-('cerrado', 'Cerrado'),
+('cerrado', 'Cerrado');
+
+INSERT INTO estados_objetivo (valor, texto) VALUES
 ('pendiente', 'Pendiente'),
 ('en_progreso', 'En progreso'),
 ('logrado', 'Logrado'),
-('descartado', 'Descartado'),
-('cumplido', 'Cumplido'),
-('cancelado', 'Cancelado'),
+('descartado', 'Descartado');
+
+INSERT INTO estados_sesion (valor, texto) VALUES
 ('programada', 'Programada'),
 ('confirmada', 'Confirmada'),
 ('en_curso', 'En curso'),
 ('cerrada', 'Cerrada'),
 ('cancelada', 'Cancelada'),
-('no_asistio', 'No asistió'),
+('no_asistio', 'No asistió');
+
+INSERT INTO estados_acuerdo (valor, texto) VALUES
+('pendiente', 'Pendiente'),
+('cumplido', 'Cumplido'),
+('cancelado', 'Cancelado');
+
+INSERT INTO modalidades (valor, texto) VALUES
 ('presencial', 'Presencial'),
 ('videollamada', 'Videollamada'),
-('telefonica', 'Telefónica'),
-('M', 'Masculino'),
-('F', 'Femenino'),
-('O', 'Otro'),
-('NO_ESPECIFICADO', 'No especificado');
+('telefonica', 'Telefónica');
+
+INSERT INTO roles (nombre, descripcion) VALUES
+('administrador', 'Administra usuarios y catálogos; ve indicadores generales sin contenido clínico'),
+('coordinador', 'Registra terapeutas y asigna pacientes; ve indicadores y pendientes'),
+('terapeuta', 'Atiende solo a sus pacientes asignados: planes, objetivos, sesiones y acuerdos'),
+('recepcion', 'Registra pacientes y programa sesiones; no ve contenido clínico');
 
 INSERT INTO dias_semana (numero, nombre) VALUES
 (1, 'Lunes'),

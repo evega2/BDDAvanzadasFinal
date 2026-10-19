@@ -140,3 +140,19 @@ CREATE TABLE acuerdos (
   CONSTRAINT chk_acuerdos_estado CHECK (estado IN ('pendiente', 'cumplido', 'cancelado')),
   CONSTRAINT fk_acuerdos_sesion FOREIGN KEY (id_sesion) REFERENCES sesiones (id_sesion)
 );
+
+-- Catalogos con el texto que se muestra en pantalla
+CREATE TABLE etiquetas (
+  valor  VARCHAR(20) PRIMARY KEY,
+  texto  VARCHAR(50) NOT NULL
+);
+
+CREATE TABLE dias_semana (
+  numero  INTEGER PRIMARY KEY,
+  nombre  VARCHAR(20) NOT NULL
+);
+
+CREATE TABLE meses (
+  numero  INTEGER PRIMARY KEY,
+  nombre  VARCHAR(20) NOT NULL
+);

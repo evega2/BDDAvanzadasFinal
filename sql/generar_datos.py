@@ -86,6 +86,31 @@ sql.append('-- =================================================================
 sql.append('BEGIN;')
 sql.append('')
 
+# --- Catálogos de texto para la pantalla -------------------------------
+ETIQUETAS = [
+  ('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta'),
+  ('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado'),
+  ('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado'),
+  ('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'), ('descartado', 'Descartado'),
+  ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado'),
+  ('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
+  ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió'),
+  ('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica'),
+  ('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado'),
+]
+DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+         'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+sql.append('INSERT INTO etiquetas (valor, texto) VALUES')
+sql.append(',\n'.join(fila(e) for e in ETIQUETAS) + ';')
+sql.append('')
+sql.append('INSERT INTO dias_semana (numero, nombre) VALUES')
+sql.append(',\n'.join(fila((i + 1, d)) for i, d in enumerate(DIAS)) + ';')
+sql.append('')
+sql.append('INSERT INTO meses (numero, nombre) VALUES')
+sql.append(',\n'.join(fila((i + 1, m)) for i, m in enumerate(MESES)) + ';')
+sql.append('')
+
 # --- Áreas -------------------------------------------------------------
 sql.append('INSERT INTO areas (nombre, descripcion) VALUES')
 sql.append(',\n'.join(fila(a) for a in AREAS) + ';')

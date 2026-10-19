@@ -1,5 +1,58 @@
 BEGIN;
 
+INSERT INTO etiquetas (valor, texto) VALUES
+('activo', 'Activo'),
+('inactivo', 'Inactivo'),
+('alta', 'Alta'),
+('activa', 'Activo'),
+('suspendida', 'Suspendido'),
+('finalizada', 'Cerrado'),
+('vigente', 'Vigente'),
+('en_revision', 'En revisión'),
+('cerrado', 'Cerrado'),
+('pendiente', 'Pendiente'),
+('en_progreso', 'En progreso'),
+('logrado', 'Logrado'),
+('descartado', 'Descartado'),
+('cumplido', 'Cumplido'),
+('cancelado', 'Cancelado'),
+('programada', 'Programada'),
+('confirmada', 'Confirmada'),
+('en_curso', 'En curso'),
+('cerrada', 'Cerrada'),
+('cancelada', 'Cancelada'),
+('no_asistio', 'No asistió'),
+('presencial', 'Presencial'),
+('videollamada', 'Videollamada'),
+('telefonica', 'Telefónica'),
+('M', 'Masculino'),
+('F', 'Femenino'),
+('O', 'Otro'),
+('NO_ESPECIFICADO', 'No especificado');
+
+INSERT INTO dias_semana (numero, nombre) VALUES
+(1, 'Lunes'),
+(2, 'Martes'),
+(3, 'Miércoles'),
+(4, 'Jueves'),
+(5, 'Viernes'),
+(6, 'Sábado'),
+(7, 'Domingo');
+
+INSERT INTO meses (numero, nombre) VALUES
+(1, 'enero'),
+(2, 'febrero'),
+(3, 'marzo'),
+(4, 'abril'),
+(5, 'mayo'),
+(6, 'junio'),
+(7, 'julio'),
+(8, 'agosto'),
+(9, 'septiembre'),
+(10, 'octubre'),
+(11, 'noviembre'),
+(12, 'diciembre');
+
 INSERT INTO areas (nombre, descripcion) VALUES
 ('Psicología clínica', 'Evaluación y tratamiento de problemas emocionales y de conducta'),
 ('Terapia cognitivo-conductual', 'Intervención centrada en pensamientos y conductas'),

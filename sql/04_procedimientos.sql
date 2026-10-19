@@ -1,13 +1,4 @@
 
-CREATE OR REPLACE FUNCTION fn_edad(p_fecha DATE)
-RETURNS INTEGER
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    RETURN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p_fecha))::INTEGER;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION fn_porcentaje_avance(
     p_inicial NUMERIC,
     p_meta    NUMERIC,
@@ -75,14 +66,28 @@ BEGIN
     OPEN p_pacientes FOR
       SELECT p.id_paciente, p.codigo_paciente,
              p.nombres, p.apellidos,
-             p.fecha_nacimiento, fn_edad(p.fecha_nacimiento),
-             p.genero, p.telefono, p.estado,
+             p.fecha_nacimiento, EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER,
+             g.texto, p.telefono, p.estado,
              t.nombres || ' ' || t.apellidos,
-             (SELECT COUNT(*) FROM asignaciones x WHERE x.id_paciente = p.id_paciente)
+             COUNT(DISTINCT x.id_asignacion), e.texto
       FROM pacientes p
       LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      LEFT JOIN asignaciones x ON x.id_paciente = p.id_paciente
+      LEFT JOIN etiquetas g    ON g.valor = p.genero
+      JOIN etiquetas e         ON e.valor = p.estado
+      GROUP BY p.id_paciente, t.nombres, t.apellidos, g.texto, e.texto
       ORDER BY p.id_paciente;
+END;
+$$;
+
+CREATE PROCEDURE sp_cuentapacientes(
+   OUT p_total BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_total FROM pacientes;
 END;
 $$;
 
@@ -170,8 +175,12 @@ CREATE PROCEDURE sp_borrapaciente(
 )
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  v_asignaciones BIGINT;
 BEGIN
-  IF EXISTS (SELECT 1 FROM asignaciones WHERE id_paciente = p_id_paciente) THEN
+  SELECT COUNT(*) INTO v_asignaciones FROM asignaciones WHERE id_paciente = p_id_paciente;
+
+  IF v_asignaciones > 0 THEN
     RAISE NOTICE 'El paciente % tiene historial y no se puede borrar', p_id_paciente;
   ELSE
     DELETE FROM pacientes WHERE id_paciente = p_id_paciente;
@@ -185,33 +194,85 @@ CREATE PROCEDURE sp_resumenpaciente(
 )
 LANGUAGE plpgsql
 AS $$
+DECLARE
+    v_terapeuta  TEXT;
+    v_total      BIGINT;
+    v_asistidas  BIGINT;
+    v_faltas     BIGINT;
+    v_canceladas BIGINT;
+    v_ultima     TEXT;
+    v_proxima    TEXT;
+    v_objetivos  BIGINT;
+    v_acuerdos   BIGINT;
 BEGIN
     p_resumen := 'cursor_resumen';
+
+    SELECT t.nombres || ' ' || t.apellidos INTO v_terapeuta
+      FROM asignaciones a
+      JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
+     WHERE a.id_paciente = p_id_paciente AND a.estado = 'activa';
+
+    SELECT COUNT(*) INTO v_total
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente;
+
+    SELECT COUNT(*) INTO v_asistidas
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cerrada';
+
+    SELECT COUNT(*) INTO v_faltas
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente AND s.estado = 'no_asistio';
+
+    SELECT COUNT(*) INTO v_canceladas
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cancelada';
+
+    SELECT to_char(MAX(s.fecha_hora), 'DD/MM/YYYY') INTO v_ultima
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cerrada';
+
+    SELECT to_char(MIN(s.fecha_hora), 'DD/MM HH24:MI') INTO v_proxima
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente
+       AND s.fecha_hora > CURRENT_TIMESTAMP
+       AND s.estado IN ('programada', 'confirmada');
+
+    SELECT COUNT(*) INTO v_objetivos
+      FROM objetivos o
+      JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+     WHERE a.id_paciente = p_id_paciente AND pl.estado = 'vigente';
+
+    SELECT COUNT(*) INTO v_acuerdos
+      FROM acuerdos ac
+      JOIN sesiones s     ON s.id_sesion = ac.id_sesion
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente;
 
     OPEN p_resumen FOR
       SELECT p.id_paciente, p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
-             fn_edad(p.fecha_nacimiento), p.estado,
-             (SELECT t.nombres || ' ' || t.apellidos
-                FROM asignaciones a JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-               WHERE a.id_paciente = p.id_paciente AND a.estado = 'activa'),
-             COUNT(s.id_sesion),
-             SUM(CASE WHEN s.estado = 'cerrada' THEN 1 ELSE 0 END),
-             SUM(CASE WHEN s.estado = 'no_asistio' THEN 1 ELSE 0 END),
-             SUM(CASE WHEN s.estado = 'cancelada' THEN 1 ELSE 0 END),
-             MAX(CASE WHEN s.estado = 'cerrada' THEN s.fecha_hora END),
-             MIN(CASE WHEN s.fecha_hora > CURRENT_TIMESTAMP
-                       AND s.estado IN ('programada', 'confirmada') THEN s.fecha_hora END),
-             fn_adherencia(p.id_paciente)
+             EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER, p.estado,
+             v_terapeuta,
+             v_total, v_asistidas, v_faltas, v_canceladas,
+             v_ultima, v_proxima,
+             fn_adherencia(p.id_paciente),
+             e.texto, v_total - 10,
+             v_objetivos, v_acuerdos
       FROM pacientes p
-      LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente
-      LEFT JOIN sesiones s     ON s.id_asignacion = a.id_asignacion
-      WHERE p.id_paciente = p_id_paciente
-      GROUP BY p.id_paciente, p.codigo_paciente, p.nombres, p.apellidos,
-               p.fecha_nacimiento, p.estado;
+      JOIN etiquetas e ON e.valor = p.estado
+      WHERE p.id_paciente = p_id_paciente;
 END;
 $$;
 
+-- Las 10 sesiones mas recientes del paciente
 CREATE PROCEDURE sp_sesionespaciente(
     IN p_id_paciente BIGINT,
     OUT p_sesiones REFCURSOR
@@ -223,13 +284,64 @@ BEGIN
 
     OPEN p_sesiones FOR
       SELECT s.id_sesion, s.numero_sesion,
-             s.fecha_hora, s.modalidad,
-             s.estado, t.nombres || ' ' || t.apellidos
+             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
+             s.estado, t.nombres || ' ' || t.apellidos,
+             e.texto
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas m    ON m.valor = s.modalidad
+      JOIN etiquetas e    ON e.valor = s.estado
       WHERE a.id_paciente = p_id_paciente
-      ORDER BY s.fecha_hora DESC;
+      ORDER BY s.fecha_hora DESC, s.id_sesion DESC
+      LIMIT 10;
+END;
+$$;
+
+-- Las sesiones anteriores a las 10 mas recientes
+CREATE PROCEDURE sp_sesionesanteriores(
+    IN p_id_paciente BIGINT,
+    OUT p_sesiones REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_sesiones := 'cursor_sesionesanteriores';
+
+    OPEN p_sesiones FOR
+      SELECT s.id_sesion, s.numero_sesion,
+             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
+             s.estado, t.nombres || ' ' || t.apellidos,
+             e.texto
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas m    ON m.valor = s.modalidad
+      JOIN etiquetas e    ON e.valor = s.estado
+      WHERE a.id_paciente = p_id_paciente
+      ORDER BY s.fecha_hora DESC, s.id_sesion DESC
+      OFFSET 10;
+END;
+$$;
+
+-- Sesiones cerradas del paciente, para agregarles un acuerdo
+CREATE PROCEDURE sp_sesionescerradas(
+    IN p_id_paciente BIGINT,
+    OUT p_sesiones REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_sesiones := 'cursor_sesionescerradas';
+
+    OPEN p_sesiones FOR
+      SELECT s.id_sesion, s.numero_sesion,
+             to_char(s.fecha_hora, 'DD/MM/YYYY')
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+      WHERE a.id_paciente = p_id_paciente
+        AND s.estado = 'cerrada'
+      ORDER BY s.fecha_hora DESC, s.id_sesion DESC;
 END;
 $$;
 
@@ -244,10 +356,10 @@ BEGIN
 
     OPEN p_objetivos FOR
       SELECT o.id_objetivo, o.descripcion,
-             o.indicador, o.valor_inicial,
-             o.valor_meta, o.valor_actual,
+             o.indicador, o.valor_inicial::FLOAT8,
+             o.valor_meta::FLOAT8, o.valor_actual::FLOAT8,
              fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual),
-             o.estado, o.fecha_objetivo
+             o.estado, to_char(o.fecha_objetivo, 'DD/MM/YYYY')
       FROM objetivos o
       JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
       JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
@@ -270,11 +382,23 @@ BEGIN
              t.apellidos, t.cedula_profesional,
              t.email, t.telefono,
              ar.nombre, t.estado,
-             (SELECT COUNT(*) FROM asignaciones a
-               WHERE a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa')
+             COUNT(a.id_asignacion), e.texto
       FROM terapeutas t
-      JOIN areas ar ON ar.id_area = t.id_area
+      JOIN areas ar            ON ar.id_area = t.id_area
+      LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'
+      JOIN etiquetas e         ON e.valor = t.estado
+      GROUP BY t.id_terapeuta, ar.nombre, e.texto
       ORDER BY t.id_terapeuta;
+END;
+$$;
+
+CREATE PROCEDURE sp_cuentaterapeutas(
+   OUT p_total BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_total FROM terapeutas;
 END;
 $$;
 
@@ -309,25 +433,63 @@ AS $$
  END;
 $$;
 
-CREATE PROCEDURE sp_obtenerasignaciones(
+CREATE PROCEDURE sp_casosactivos(
    OUT p_asignaciones REFCURSOR
 )
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    p_asignaciones := 'cursor_asignaciones';
+    p_asignaciones := 'cursor_casosactivos';
 
     OPEN p_asignaciones FOR
       SELECT a.id_asignacion, p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             a.fecha_inicio, a.fecha_fin,
+             to_char(a.fecha_inicio, 'DD/MM/YYYY'), to_char(a.fecha_fin, 'DD/MM/YYYY'),
              a.motivo, a.estado,
-             p.id_paciente
+             p.id_paciente, e.texto
       FROM asignaciones a
       JOIN pacientes p  ON p.id_paciente = a.id_paciente
       JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      ORDER BY a.estado, a.fecha_inicio DESC;
+      JOIN etiquetas e  ON e.valor = a.estado
+      WHERE a.estado = 'activa'
+      ORDER BY a.fecha_inicio DESC, a.id_asignacion;
+END;
+$$;
+
+CREATE PROCEDURE sp_casoscerrados(
+   OUT p_asignaciones REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_asignaciones := 'cursor_casoscerrados';
+
+    OPEN p_asignaciones FOR
+      SELECT a.id_asignacion, p.codigo_paciente,
+             p.nombres || ' ' || p.apellidos,
+             t.nombres || ' ' || t.apellidos,
+             to_char(a.fecha_inicio, 'DD/MM/YYYY'), to_char(a.fecha_fin, 'DD/MM/YYYY'),
+             a.motivo, a.estado,
+             p.id_paciente, e.texto
+      FROM asignaciones a
+      JOIN pacientes p  ON p.id_paciente = a.id_paciente
+      JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas e  ON e.valor = a.estado
+      WHERE a.estado <> 'activa'
+      ORDER BY a.estado, a.fecha_inicio DESC, a.id_asignacion;
+END;
+$$;
+
+CREATE PROCEDURE sp_cuentacasos(
+   OUT p_activos BIGINT,
+   OUT p_cerrados BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_activos FROM asignaciones WHERE estado = 'activa';
+    SELECT COUNT(*) INTO p_cerrados FROM asignaciones WHERE estado <> 'activa';
 END;
 $$;
 
@@ -343,9 +505,9 @@ BEGIN
       SELECT p.id_paciente, p.codigo_paciente,
              p.nombres || ' ' || p.apellidos
       FROM pacientes p
+      LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       WHERE p.estado = 'activo'
-        AND NOT EXISTS (SELECT 1 FROM asignaciones a
-                         WHERE a.id_paciente = p.id_paciente AND a.estado = 'activa')
+        AND a.id_asignacion IS NULL
       ORDER BY p.id_paciente;
 END;
 $$;
@@ -438,15 +600,30 @@ BEGIN
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
              pl.objetivo_general, pl.enfoque,
-             pl.fecha_inicio, pl.fecha_revision,
+             pl.fecha_inicio, to_char(pl.fecha_revision, 'DD/MM/YYYY'),
              pl.estado,
-             (SELECT COUNT(*) FROM objetivos o WHERE o.id_plan = pl.id_plan),
-             p.id_paciente
+             COUNT(o.id_objetivo),
+             p.id_paciente, e.texto,
+             pl.estado = 'vigente' AND pl.fecha_revision < CURRENT_DATE
       FROM planes_terapeuticos pl
-      JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-      JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      ORDER BY pl.estado DESC, pl.fecha_revision;
+      JOIN asignaciones a    ON a.id_asignacion = pl.id_asignacion
+      JOIN pacientes p       ON p.id_paciente = a.id_paciente
+      JOIN terapeutas t      ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas e       ON e.valor = pl.estado
+      LEFT JOIN objetivos o  ON o.id_plan = pl.id_plan
+      GROUP BY pl.id_plan, p.codigo_paciente, p.nombres, p.apellidos,
+               t.nombres, t.apellidos, p.id_paciente, e.texto
+      ORDER BY pl.estado DESC, pl.fecha_revision, pl.id_plan;
+END;
+$$;
+
+CREATE PROCEDURE sp_cuentaplanesvigentes(
+   OUT p_total BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_total FROM planes_terapeuticos WHERE estado = 'vigente';
 END;
 $$;
 
@@ -465,9 +642,9 @@ BEGIN
       FROM asignaciones a
       JOIN pacientes p  ON p.id_paciente = a.id_paciente
       JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
+      LEFT JOIN planes_terapeuticos pl ON pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente'
       WHERE a.estado = 'activa'
-        AND NOT EXISTS (SELECT 1 FROM planes_terapeuticos pl
-                         WHERE pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente')
+        AND pl.id_plan IS NULL
       ORDER BY p.codigo_paciente;
 END;
 $$;
@@ -555,32 +732,111 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE sp_obtenersesiones(
+-- Agenda: dias con sesiones de hoy en adelante
+CREATE PROCEDURE sp_diasproximos(
+   OUT p_dias REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_dias := 'cursor_diasproximos';
+
+    OPEN p_dias FOR
+      SELECT DISTINCT s.fecha_hora::DATE, s.fecha_hora::DATE = CURRENT_DATE,
+             d.nombre, to_char(s.fecha_hora, 'DD/MM/YYYY')
+      FROM sesiones s
+      JOIN dias_semana d ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
+      WHERE s.fecha_hora >= CURRENT_DATE
+      ORDER BY s.fecha_hora::DATE;
+END;
+$$;
+
+CREATE PROCEDURE sp_agendaproximas(
    OUT p_sesiones REFCURSOR
 )
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    p_sesiones := 'cursor_sesiones';
+    p_sesiones := 'cursor_agendaproximas';
 
     OPEN p_sesiones FOR
-      SELECT s.id_sesion, s.fecha_hora,
+      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
              p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             s.numero_sesion, s.modalidad,
+             s.numero_sesion, m.texto,
              s.estado, p.id_paciente,
-             s.fecha_hora::DATE,
-             s.fecha_hora >= CURRENT_DATE
+             s.fecha_hora::DATE, e.texto
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      WHERE s.fecha_hora >= CURRENT_DATE - 14
-      ORDER BY s.fecha_hora;
+      JOIN etiquetas m    ON m.valor = s.modalidad
+      JOIN etiquetas e    ON e.valor = s.estado
+      WHERE s.fecha_hora >= CURRENT_DATE
+      ORDER BY s.fecha_hora, s.id_sesion;
 END;
 $$;
 
+CREATE PROCEDURE sp_cuentaagenda(
+   OUT p_total BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_total FROM sesiones WHERE fecha_hora >= CURRENT_DATE;
+END;
+$$;
+
+-- Agenda: dias con sesiones de los ultimos 14 dias, del mas reciente al mas antiguo
+CREATE PROCEDURE sp_diaspasados(
+   OUT p_dias REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_dias := 'cursor_diaspasados';
+
+    OPEN p_dias FOR
+      SELECT DISTINCT s.fecha_hora::DATE, d.nombre, to_char(s.fecha_hora, 'DD/MM/YYYY')
+      FROM sesiones s
+      JOIN dias_semana d ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
+      WHERE s.fecha_hora >= CURRENT_DATE - 14
+        AND s.fecha_hora < CURRENT_DATE
+      ORDER BY s.fecha_hora::DATE DESC;
+END;
+$$;
+
+CREATE PROCEDURE sp_agendapasadas(
+   OUT p_sesiones REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_sesiones := 'cursor_agendapasadas';
+
+    OPEN p_sesiones FOR
+      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
+             p.codigo_paciente,
+             p.nombres || ' ' || p.apellidos,
+             t.nombres || ' ' || t.apellidos,
+             s.numero_sesion, m.texto,
+             s.estado, p.id_paciente,
+             s.fecha_hora::DATE, e.texto,
+             s.estado IN ('programada', 'confirmada', 'en_curso')
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+      JOIN pacientes p    ON p.id_paciente = a.id_paciente
+      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas m    ON m.valor = s.modalidad
+      JOIN etiquetas e    ON e.valor = s.estado
+      WHERE s.fecha_hora >= CURRENT_DATE - 14
+        AND s.fecha_hora < CURRENT_DATE
+      ORDER BY s.fecha_hora, s.id_sesion;
+END;
+$$;
+
+-- Las primeras 8 sesiones de los proximos 7 dias, para la pagina de inicio
 CREATE PROCEDURE sp_proximassesiones(
    OUT p_sesiones REFCURSOR
 )
@@ -590,47 +846,27 @@ BEGIN
     p_sesiones := 'cursor_proximas';
 
     OPEN p_sesiones FOR
-      SELECT s.id_sesion, s.fecha_hora,
+      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
              p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             s.modalidad, s.estado,
-             p.id_paciente
+             m.texto, s.estado,
+             p.id_paciente,
+             s.fecha_hora::DATE = CURRENT_DATE,
+             d.nombre || ' ' || to_char(s.fecha_hora, 'DD/MM'),
+             e.texto
       FROM sesiones s
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
       JOIN pacientes p    ON p.id_paciente = a.id_paciente
       JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+      JOIN etiquetas m    ON m.valor = s.modalidad
+      JOIN etiquetas e    ON e.valor = s.estado
+      JOIN dias_semana d  ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
       WHERE s.fecha_hora >= CURRENT_DATE
         AND s.fecha_hora < CURRENT_DATE + 7
         AND s.estado IN ('programada', 'confirmada', 'en_curso')
-      ORDER BY s.fecha_hora;
-END;
-$$;
-
-CREATE PROCEDURE sp_resumeninicio(
-   OUT p_resumen REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_resumen := 'cursor_inicio';
-
-    OPEN p_resumen FOR
-      SELECT
-        (SELECT COUNT(*) FROM pacientes WHERE estado = 'activo'),
-        (SELECT COUNT(*) FROM asignaciones WHERE estado = 'activa'),
-        (SELECT COUNT(*) FROM sesiones
-          WHERE fecha_hora::DATE = CURRENT_DATE
-            AND estado IN ('programada', 'confirmada', 'en_curso')),
-        (SELECT COUNT(*) FROM sesiones
-          WHERE fecha_hora >= CURRENT_DATE AND fecha_hora < CURRENT_DATE + 7
-            AND estado IN ('programada', 'confirmada', 'en_curso')),
-        (SELECT ROUND(AVG(fn_adherencia(id_paciente)), 1) FROM asignaciones
-          WHERE estado = 'activa'),
-        (SELECT COUNT(*) FROM pacientes p
-          WHERE p.estado = 'activo'
-            AND NOT EXISTS (SELECT 1 FROM asignaciones a
-                             WHERE a.id_paciente = p.id_paciente AND a.estado = 'activa'));
+      ORDER BY s.fecha_hora, s.id_sesion
+      LIMIT 8;
 END;
 $$;
 
@@ -646,11 +882,15 @@ AS $$
 DECLARE
     v_numero INTEGER;
 BEGIN
-    SELECT COALESCE(MAX(numero_sesion), 0) + 1 INTO v_numero
+    SELECT MAX(numero_sesion) INTO v_numero
       FROM sesiones WHERE id_asignacion = p_id_asignacion;
 
+    IF v_numero IS NULL THEN
+        v_numero := 0;
+    END IF;
+
     INSERT INTO sesiones (id_asignacion, numero_sesion, fecha_hora, duracion_min, modalidad, motivo)
-    VALUES (p_id_asignacion, v_numero, p_fecha_hora, p_duracion, p_modalidad, p_motivo);
+    VALUES (p_id_asignacion, v_numero + 1, p_fecha_hora, p_duracion, p_modalidad, p_motivo);
 END;
 $$;
 
@@ -684,15 +924,16 @@ BEGIN
 
     OPEN p_acuerdos FOR
       SELECT ac.id_acuerdo, ac.descripcion,
-             s.numero_sesion, ac.fecha_limite,
+             s.numero_sesion, to_char(ac.fecha_limite, 'DD/MM/YYYY'),
              ac.estado,
-             CASE WHEN ac.estado = 'pendiente' AND ac.fecha_limite < CURRENT_DATE
-                  THEN true ELSE false END
+             ac.estado = 'pendiente' AND ac.fecha_limite < CURRENT_DATE,
+             e.texto
       FROM acuerdos ac
       JOIN sesiones s     ON s.id_sesion = ac.id_sesion
       JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+      JOIN etiquetas e    ON e.valor = ac.estado
       WHERE a.id_paciente = p_id_paciente
-      ORDER BY ac.estado DESC, ac.fecha_limite;
+      ORDER BY ac.estado DESC, ac.fecha_limite, ac.id_acuerdo;
 END;
 $$;
 
@@ -720,108 +961,248 @@ AS $$
  END;
 $$;
 
-CREATE PROCEDURE sp_obtenerpendientes(
+-- =====================================================================
+-- Pendientes: una vista por tipo, y un SP que lee cada vista
+-- =====================================================================
+CREATE VIEW v_pend_sesiones AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         'Sesión ' || s.numero_sesion || ' (' || s.estado || ')' AS detalle,
+         s.fecha_hora::DATE AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM sesiones s
+  JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+  JOIN pacientes p    ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+  WHERE a.estado = 'activa'
+    AND s.fecha_hora < CURRENT_DATE
+    AND s.estado IN ('programada', 'confirmada', 'en_curso');
+
+CREATE VIEW v_pend_sinsesion AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         CURRENT_DATE - MAX(s.fecha_hora)::DATE AS dias,
+         MAX(s.fecha_hora)::DATE AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM asignaciones a
+  JOIN pacientes p     ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t    ON t.id_terapeuta = a.id_terapeuta
+  LEFT JOIN sesiones s ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
+  WHERE a.estado = 'activa'
+    AND a.fecha_inicio < CURRENT_DATE - 30
+  GROUP BY p.codigo_paciente, t.nombres, t.apellidos, p.id_paciente, p.nombres, p.apellidos
+  HAVING MAX(s.fecha_hora) IS NULL OR MAX(s.fecha_hora) < CURRENT_DATE - 30;
+
+CREATE VIEW v_pend_acuerdos AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         ac.descripcion AS detalle,
+         ac.fecha_limite AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM acuerdos ac
+  JOIN sesiones s     ON s.id_sesion = ac.id_sesion
+  JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+  JOIN pacientes p    ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+  WHERE a.estado = 'activa'
+    AND ac.estado = 'pendiente'
+    AND ac.fecha_limite < CURRENT_DATE;
+
+CREATE VIEW v_pend_sinplan AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         'Asignado desde ' || to_char(a.fecha_inicio, 'DD/MM/YYYY') AS detalle,
+         a.fecha_inicio AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM asignaciones a
+  JOIN pacientes p  ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
+  LEFT JOIN planes_terapeuticos pl ON pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente'
+  WHERE a.estado = 'activa'
+    AND a.fecha_inicio < CURRENT_DATE - 14
+    AND pl.id_plan IS NULL;
+
+CREATE VIEW v_pend_planes AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         'Revisión programada para ' || to_char(pl.fecha_revision, 'DD/MM/YYYY') AS detalle,
+         pl.fecha_revision AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM planes_terapeuticos pl
+  JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
+  JOIN pacientes p    ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
+  WHERE pl.estado = 'vigente'
+    AND pl.fecha_revision < CURRENT_DATE;
+
+CREATE VIEW v_pend_objetivos AS
+  SELECT p.codigo_paciente,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         o.descripcion || ' (' ||
+           fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual) || ' %)' AS detalle,
+         o.fecha_objetivo AS fecha, p.id_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente
+  FROM objetivos o
+  JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+  JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+  JOIN pacientes p            ON p.id_paciente = a.id_paciente
+  JOIN terapeutas t           ON t.id_terapeuta = a.id_terapeuta
+  WHERE pl.estado = 'vigente'
+    AND o.fecha_objetivo < CURRENT_DATE
+    AND o.estado IN ('pendiente', 'en_progreso');
+
+CREATE PROCEDURE sp_pendsesiones(
    OUT p_pendientes REFCURSOR
 )
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    p_pendientes := 'cursor_pendientes';
+    p_pendientes := 'cursor_pendsesiones';
 
     OPEN p_pendientes FOR
-      SELECT 'Sesión sin cerrar' AS tipo, p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos AS terapeuta,
-             'Sesión ' || s.numero_sesion || ' (' || s.estado || ')' AS detalle,
-             s.fecha_hora::DATE AS fecha, p.id_paciente,
-             p.nombres || ' ' || p.apellidos AS paciente
-      FROM sesiones s
-      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      WHERE a.estado = 'activa'
-        AND s.fecha_hora < CURRENT_DATE
-        AND s.estado IN ('programada', 'confirmada', 'en_curso')
+      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_sesiones
+      ORDER BY fecha, id_paciente, detalle;
+END;
+$$;
 
-      UNION ALL
+CREATE PROCEDURE sp_pendsinsesion(
+   OUT p_pendientes REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_pendientes := 'cursor_pendsinsesion';
 
-      SELECT 'Sin sesión reciente', p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos,
-             COALESCE('Última sesión cerrada hace ' ||
-                      (CURRENT_DATE - MAX(s.fecha_hora)::DATE) || ' días',
-                      'Ninguna sesión cerrada'),
-             MAX(s.fecha_hora)::DATE, p.id_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM asignaciones a
-      JOIN pacientes p     ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t    ON t.id_terapeuta = a.id_terapeuta
-      LEFT JOIN sesiones s ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
-      WHERE a.estado = 'activa'
-        AND a.fecha_inicio < CURRENT_DATE - 30
-      GROUP BY p.codigo_paciente, t.nombres, t.apellidos, p.id_paciente, p.nombres, p.apellidos
-      HAVING MAX(s.fecha_hora) IS NULL OR MAX(s.fecha_hora) < CURRENT_DATE - 30
+    OPEN p_pendientes FOR
+      SELECT codigo_paciente, terapeuta, dias, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_sinsesion
+      ORDER BY fecha, id_paciente;
+END;
+$$;
 
-      UNION ALL
+CREATE PROCEDURE sp_pendacuerdos(
+   OUT p_pendientes REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_pendientes := 'cursor_pendacuerdos';
 
-      SELECT 'Plan sin revisar', p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos,
-             'Revisión programada para ' || to_char(pl.fecha_revision, 'DD/MM/YYYY'),
-             pl.fecha_revision, p.id_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM planes_terapeuticos pl
-      JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-      JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      WHERE pl.estado = 'vigente'
-        AND pl.fecha_revision < CURRENT_DATE
+    OPEN p_pendientes FOR
+      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_acuerdos
+      ORDER BY fecha, id_paciente, detalle;
+END;
+$$;
 
-      UNION ALL
+CREATE PROCEDURE sp_pendsinplan(
+   OUT p_pendientes REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_pendientes := 'cursor_pendsinplan';
 
-      SELECT 'Sin plan terapéutico', p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos,
-             'Asignado desde ' || to_char(a.fecha_inicio, 'DD/MM/YYYY'),
-             a.fecha_inicio, p.id_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM asignaciones a
-      JOIN pacientes p  ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      WHERE a.estado = 'activa'
-        AND a.fecha_inicio < CURRENT_DATE - 14
-        AND NOT EXISTS (SELECT 1 FROM planes_terapeuticos pl
-                         WHERE pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente')
+    OPEN p_pendientes FOR
+      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_sinplan
+      ORDER BY fecha, id_paciente, detalle;
+END;
+$$;
 
-      UNION ALL
+CREATE PROCEDURE sp_pendplanes(
+   OUT p_pendientes REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_pendientes := 'cursor_pendplanes';
 
-      SELECT 'Acuerdo vencido', p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos,
-             ac.descripcion,
-             ac.fecha_limite, p.id_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM acuerdos ac
-      JOIN sesiones s     ON s.id_sesion = ac.id_sesion
-      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      WHERE a.estado = 'activa'
-        AND ac.estado = 'pendiente'
-        AND ac.fecha_limite < CURRENT_DATE
+    OPEN p_pendientes FOR
+      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_planes
+      ORDER BY fecha, id_paciente, detalle;
+END;
+$$;
 
-      UNION ALL
+CREATE PROCEDURE sp_pendobjetivos(
+   OUT p_pendientes REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_pendientes := 'cursor_pendobjetivos';
 
-      SELECT 'Objetivo vencido', p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos,
-             o.descripcion || ' (' ||
-               fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual) || ' %)',
-             o.fecha_objetivo, p.id_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM objetivos o
-      JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
-      JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
-      JOIN pacientes p            ON p.id_paciente = a.id_paciente
-      JOIN terapeutas t           ON t.id_terapeuta = a.id_terapeuta
-      WHERE pl.estado = 'vigente'
-        AND o.fecha_objetivo < CURRENT_DATE
-        AND o.estado IN ('pendiente', 'en_progreso')
+    OPEN p_pendientes FOR
+      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
+      FROM v_pend_objetivos
+      ORDER BY fecha, id_paciente, detalle;
+END;
+$$;
 
-      ORDER BY tipo, fecha;
+-- Indicadores de la pagina de inicio y cuantos pendientes hay de cada tipo
+CREATE PROCEDURE sp_resumeninicio(
+   OUT p_resumen REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_pacientes   BIGINT;
+    v_casos       BIGINT;
+    v_hoy         BIGINT;
+    v_semana      BIGINT;
+    v_adherencia  NUMERIC;
+    v_sinasignar  BIGINT;
+    v_dia         VARCHAR(20);
+    v_mes         VARCHAR(20);
+    v_sesiones    BIGINT;
+    v_sinsesion   BIGINT;
+    v_acuerdos    BIGINT;
+    v_sinplan     BIGINT;
+    v_planes      BIGINT;
+    v_objetivos   BIGINT;
+BEGIN
+    p_resumen := 'cursor_inicio';
+
+    SELECT COUNT(*) INTO v_pacientes FROM pacientes WHERE estado = 'activo';
+
+    SELECT COUNT(*) INTO v_casos FROM asignaciones WHERE estado = 'activa';
+
+    SELECT COUNT(*) INTO v_hoy FROM sesiones
+     WHERE fecha_hora::DATE = CURRENT_DATE
+       AND estado IN ('programada', 'confirmada', 'en_curso');
+
+    SELECT COUNT(*) INTO v_semana FROM sesiones
+     WHERE fecha_hora >= CURRENT_DATE AND fecha_hora < CURRENT_DATE + 7
+       AND estado IN ('programada', 'confirmada', 'en_curso');
+
+    SELECT ROUND(AVG(fn_adherencia(id_paciente)), 1) INTO v_adherencia
+      FROM asignaciones WHERE estado = 'activa';
+
+    SELECT COUNT(*) INTO v_sinasignar
+      FROM pacientes p
+      LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
+     WHERE p.estado = 'activo'
+       AND a.id_asignacion IS NULL;
+
+    -- Fecha de hoy en texto, por ejemplo: Lunes 19 de octubre de 2026
+    SELECT nombre INTO v_dia FROM dias_semana WHERE numero = EXTRACT(ISODOW FROM CURRENT_DATE);
+    SELECT nombre INTO v_mes FROM meses WHERE numero = EXTRACT(MONTH FROM CURRENT_DATE);
+
+    SELECT COUNT(*) INTO v_sesiones FROM v_pend_sesiones;
+    SELECT COUNT(*) INTO v_sinsesion FROM v_pend_sinsesion;
+    SELECT COUNT(*) INTO v_acuerdos FROM v_pend_acuerdos;
+    SELECT COUNT(*) INTO v_sinplan FROM v_pend_sinplan;
+    SELECT COUNT(*) INTO v_planes FROM v_pend_planes;
+    SELECT COUNT(*) INTO v_objetivos FROM v_pend_objetivos;
+
+    OPEN p_resumen FOR
+      SELECT v_pacientes, v_casos, v_hoy, v_semana, v_adherencia, v_sinasignar,
+             v_dia || ' ' || EXTRACT(DAY FROM CURRENT_DATE)::INTEGER || ' de ' || v_mes
+                   || ' de ' || EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER,
+             v_sesiones + v_sinsesion + v_acuerdos + v_sinplan + v_planes + v_objetivos,
+             v_sesiones, v_sinsesion, v_acuerdos, v_sinplan, v_planes, v_objetivos,
+             v_semana - 8;
 END;
 $$;

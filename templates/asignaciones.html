@@ -6,15 +6,23 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones" class="activo">Casos</a></li>
+    <li><a href="/planes">Planes</a></li>
+    <li><a href="/terapeutas">Terapeutas</a></li>
+  </ul>
+</nav>
 
 <div class="contenido">
-{% set activos = Asignaciones|selectattr(7, 'equalto', 'activa')|list %}
-{% set cerrados = Asignaciones|rejectattr(7, 'equalto', 'activa')|list %}
 <div class="encabezado">
   <div>
     <h1>Casos</h1>
-    <p class="subtitulo">{{ activos|length }} activos · {{ cerrados|length }} cerrados</p>
+    <p class="subtitulo">{{ Total[0] }} activos · {{ Total[1] }} cerrados</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_asignacion">+ Abrir caso</a>
@@ -30,11 +38,11 @@
     <th>Motivo de consulta</th>
     <th></th>
   </tr>
-  {% for caso in activos %}
+  {% for caso in Activos %}
   <tr>
     <td><a href="/expediente/{{ caso[8] }}">{{ caso[2] }}</a> <span class="nota">{{ caso[1] }}</span></td>
     <td>{{ caso[3] }}</td>
-    <td class="sin-salto">{{ caso[4].strftime('%d/%m/%Y') }}</td>
+    <td class="sin-salto">{{ caso[4] }}</td>
     <td>{{ caso[6] or '' }}</td>
     <td>
       <form action="/finalizar_asignacion/{{ caso[0] }}" method="POST" class="en-linea"
@@ -55,18 +63,24 @@
     <th>Motivo de consulta</th>
     <th>Estado</th>
   </tr>
-  {% for caso in cerrados %}
+  {% for caso in Cerrados %}
   <tr>
     <td><a href="/expediente/{{ caso[8] }}">{{ caso[2] }}</a> <span class="nota">{{ caso[1] }}</span></td>
     <td>{{ caso[3] }}</td>
-    <td class="sin-salto">{{ caso[4].strftime('%d/%m/%Y') }} - {% if caso[5] %}{{ caso[5].strftime('%d/%m/%Y') }}{% endif %}</td>
+    <td class="sin-salto">{{ caso[4] }} - {% if caso[5] %}{{ caso[5] }}{% endif %}</td>
     <td>{{ caso[6] or '' }}</td>
-    <td><span class="insignia {{ caso[7] }}">{{ ETQ.get(caso[7], caso[7]) }}</span></td>
+    <td><span class="insignia {{ caso[7] }}">{{ caso[9] }}</span></td>
   </tr>
   {% endfor %}
 </table>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

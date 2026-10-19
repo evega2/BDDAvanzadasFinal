@@ -6,7 +6,17 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones" class="activo">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    <li><a href="/planes">Planes</a></li>
+    <li><a href="/terapeutas">Terapeutas</a></li>
+  </ul>
+</nav>
 
 <div class="contenido">
 <div class="encabezado">
@@ -17,22 +27,22 @@
 </div>
 
 <h2>Próximas</h2>
-{% set proximas = Sesiones|selectattr(10)|list %}
-{% if proximas|length == 0 %}
+{% if Total[0] == 0 %}
 <p class="vacio">No hay sesiones programadas.</p>
 {% endif %}
-{% for dia in proximas|groupby(9) %}
-<h3 class="dia">{% if dia.grouper == Hoy %}Hoy{% else %}{{ DIAS[dia.grouper.weekday()]|capitalize }}{% endif %} · {{ dia.grouper.strftime('%d/%m/%Y') }}</h3>
+{% for dia in DiasProximos %}
+<h3 class="dia">{% if dia[1] %}Hoy{% else %}{{ dia[2] }}{% endif %} · {{ dia[3] }}</h3>
 <table class="agenda">
   <colgroup><col style="width:70px"><col><col style="width:20%"><col style="width:95px"><col style="width:115px"><col style="width:110px"><col style="width:250px"></colgroup>
-  {% for sesion in dia.list %}
+  {% for sesion in Proximas %}
+  {% if sesion[9] == dia[0] %}
   <tr>
-    <td class="hora">{{ sesion[1].strftime('%H:%M') }}</td>
+    <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
     <td>Sesión {{ sesion[5] }}</td>
-    <td>{{ ETQ.get(sesion[6], sesion[6]) }}</td>
-    <td><span class="insignia {{ sesion[7] }}">{{ ETQ.get(sesion[7], sesion[7]) }}</span></td>
+    <td>{{ sesion[6] }}</td>
+    <td><span class="insignia {{ sesion[7] }}">{{ sesion[10] }}</span></td>
     <td>
       {% if sesion[7] != 'cerrada' %}
       <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea"
@@ -50,27 +60,29 @@
       {% endif %}
     </td>
   </tr>
+  {% endif %}
   {% endfor %}
 </table>
 {% endfor %}
 
 <h2>Últimos 14 días</h2>
-{% for dia in Sesiones|rejectattr(10)|groupby(9)|reverse %}
-<h3 class="dia">{{ DIAS[dia.grouper.weekday()]|capitalize }} · {{ dia.grouper.strftime('%d/%m/%Y') }}</h3>
+{% for dia in DiasPasados %}
+<h3 class="dia">{{ dia[1] }} · {{ dia[2] }}</h3>
 <table class="agenda">
   <colgroup><col style="width:70px"><col><col style="width:20%"><col style="width:95px"><col style="width:115px"><col style="width:110px"><col style="width:250px"></colgroup>
-  {% for sesion in dia.list %}
+  {% for sesion in Pasadas %}
+  {% if sesion[9] == dia[0] %}
   <tr>
-    <td class="hora">{{ sesion[1].strftime('%H:%M') }}</td>
+    <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
     <td>Sesión {{ sesion[5] }}</td>
-    <td>{{ ETQ.get(sesion[6], sesion[6]) }}</td>
+    <td>{{ sesion[6] }}</td>
     <td>
-      {% if sesion[7] in ['programada', 'confirmada', 'en_curso'] %}
+      {% if sesion[11] %}
       <span class="insignia sin-cerrar">Sin cerrar</span>
       {% else %}
-      <span class="insignia {{ sesion[7] }}">{{ ETQ.get(sesion[7], sesion[7]) }}</span>
+      <span class="insignia {{ sesion[7] }}">{{ sesion[10] }}</span>
       {% endif %}
     </td>
     <td>
@@ -87,11 +99,18 @@
       {% endif %}
     </td>
   </tr>
+  {% endif %}
   {% endfor %}
 </table>
 {% endfor %}
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

@@ -1,6 +1,5 @@
 from flask import Flask, request, render_template, redirect, url_for
 import psycopg
-from datetime import date
 
 app = Flask(__name__)
 
@@ -20,27 +19,6 @@ def conectar():
   )
 
 
-# Texto que se muestra en pantalla para cada valor guardado en la base.
-# Se registra como global de Jinja para usarlo en todas las plantillas: {{ ETQ.get(valor, valor) }}
-ETQ = {
-  'activo': 'Activo', 'inactivo': 'Inactivo', 'alta': 'Alta',
-  'activa': 'Activo', 'suspendida': 'Suspendido', 'finalizada': 'Cerrado',
-  'vigente': 'Vigente', 'en_revision': 'En revisión', 'cerrado': 'Cerrado',
-  'pendiente': 'Pendiente', 'en_progreso': 'En progreso', 'logrado': 'Logrado', 'descartado': 'Descartado',
-  'cumplido': 'Cumplido', 'cancelado': 'Cancelado',
-  'programada': 'Programada', 'confirmada': 'Confirmada', 'en_curso': 'En curso',
-  'cerrada': 'Cerrada', 'cancelada': 'Cancelada', 'no_asistio': 'No asistió',
-  'presencial': 'Presencial', 'videollamada': 'Videollamada', 'telefonica': 'Telefónica',
-  'M': 'Masculino', 'F': 'Femenino', 'O': 'Otro', 'NO_ESPECIFICADO': 'No especificado'
-}
-DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
-MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
-         'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-
-app.jinja_env.globals['ETQ'] = ETQ
-app.jinja_env.globals['DIAS'] = DIAS
-
-
 # =====================================================================
 # Inicio: indicadores, proximas sesiones y pendientes
 # =====================================================================
@@ -57,18 +35,38 @@ def principal():
   cur.execute("FETCH ALL FROM cursor_proximas")
   Proximas = cur.fetchall()
 
-  cur.execute("CALL sp_obtenerpendientes(NULL)")
-  cur.execute("FETCH ALL FROM cursor_pendientes")
-  Pendientes = cur.fetchall()
+  # Un SP por cada tipo de pendiente
+  cur.execute("CALL sp_pendsesiones(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendsesiones")
+  PendSesiones = cur.fetchall()
+
+  cur.execute("CALL sp_pendsinsesion(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendsinsesion")
+  PendSinSesion = cur.fetchall()
+
+  cur.execute("CALL sp_pendacuerdos(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendacuerdos")
+  PendAcuerdos = cur.fetchall()
+
+  cur.execute("CALL sp_pendsinplan(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendsinplan")
+  PendSinPlan = cur.fetchall()
+
+  cur.execute("CALL sp_pendplanes(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendplanes")
+  PendPlanes = cur.fetchall()
+
+  cur.execute("CALL sp_pendobjetivos(NULL)")
+  cur.execute("FETCH ALL FROM cursor_pendobjetivos")
+  PendObjetivos = cur.fetchall()
 
   cur.close()
   conexion.close()
 
-  hoy = date.today()
-  Fecha = DIAS[hoy.weekday()] + ' ' + str(hoy.day) + ' de ' + MESES[hoy.month - 1] + ' de ' + str(hoy.year)
-
   return render_template('index.html', Resumen=Resumen, Proximas=Proximas,
-                         Pendientes=Pendientes, Fecha=Fecha, Hoy=hoy)
+                         PendSesiones=PendSesiones, PendSinSesion=PendSinSesion,
+                         PendAcuerdos=PendAcuerdos, PendSinPlan=PendSinPlan,
+                         PendPlanes=PendPlanes, PendObjetivos=PendObjetivos)
 
 
 # =====================================================================
@@ -89,11 +87,15 @@ def pacientes():
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
+  # Total de pacientes con el parametro OUT del SP
+  cur.execute("CALL sp_cuentapacientes(NULL)")
+  Total = cur.fetchone()
+
   # Cerramos cursor y conexion
   cur.close()
   conexion.close()
 
-  return render_template('registros.html', Pacientes=Pacientes)
+  return render_template('registros.html', Pacientes=Pacientes, Total=Total)
 
 
 # Formulario para registrar un paciente
@@ -113,8 +115,8 @@ def registra():
   dir = request.form['direccion'] or None
   contacto = request.form['contacto_emergencia'] or None
   tel_emerg = request.form['telefono_emergencia'] or None
-  # un checkbox solo llega en request.form si se marcó
-  anonimo = 'acepta_anonimo' in request.form
+  # el checkbox manda 'true' si se marcó; si no, llega el campo oculto con 'false'
+  anonimo = request.form['acepta_anonimo']
 
   conexion = conectar()
   cur = conexion.cursor()
@@ -190,8 +192,8 @@ def borrar(id_paciente):
   return redirect(url_for('pacientes'))
 
 
-# Expediente: resumen, objetivos del plan vigente e historial de sesiones.
-# Son tres SP en la misma conexion; cada uno abre su propio cursor.
+# Expediente: resumen, objetivos del plan vigente, acuerdos e historial de sesiones.
+# Son varios SP en la misma conexion; cada uno abre su propio cursor.
 @app.route('/expediente/<int:id_paciente>')
 def expediente(id_paciente):
   conexion = conectar()
@@ -205,9 +207,19 @@ def expediente(id_paciente):
   cur.execute("FETCH ALL FROM cursor_objetivos")
   Objetivos = cur.fetchall()
 
+  # las 10 sesiones mas recientes y, aparte, las anteriores
   cur.execute("CALL sp_sesionespaciente(%s, NULL)", (id_paciente,))
   cur.execute("FETCH ALL FROM cursor_sesionespaciente")
   Sesiones = cur.fetchall()
+
+  cur.execute("CALL sp_sesionesanteriores(%s, NULL)", (id_paciente,))
+  cur.execute("FETCH ALL FROM cursor_sesionesanteriores")
+  Anteriores = cur.fetchall()
+
+  # sesiones cerradas para el formulario de acuerdos
+  cur.execute("CALL sp_sesionescerradas(%s, NULL)", (id_paciente,))
+  cur.execute("FETCH ALL FROM cursor_sesionescerradas")
+  Cerradas = cur.fetchall()
 
   cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (id_paciente,))
   cur.execute("FETCH ALL FROM cursor_acuerdos")
@@ -217,7 +229,8 @@ def expediente(id_paciente):
   conexion.close()
 
   return render_template('expediente.html', Resumen=Resumen, Objetivos=Objetivos,
-                         Sesiones=Sesiones, Acuerdos=Acuerdos)
+                         Sesiones=Sesiones, Anteriores=Anteriores,
+                         Cerradas=Cerradas, Acuerdos=Acuerdos)
 
 
 # Registra una nueva medicion de un objetivo desde el expediente
@@ -288,10 +301,13 @@ def terapeutas():
   cur.execute("FETCH ALL FROM cursor_terapeutas")
   Terapeutas = cur.fetchall()
 
+  cur.execute("CALL sp_cuentaterapeutas(NULL)")
+  Total = cur.fetchone()
+
   cur.close()
   conexion.close()
 
-  return render_template('terapeutas.html', Terapeutas=Terapeutas)
+  return render_template('terapeutas.html', Terapeutas=Terapeutas, Total=Total)
 
 
 # El formulario necesita la lista de areas para el <select>
@@ -340,14 +356,22 @@ def asignaciones():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerasignaciones(NULL)")
-  cur.execute("FETCH ALL FROM cursor_asignaciones")
-  Asignaciones = cur.fetchall()
+  cur.execute("CALL sp_casosactivos(NULL)")
+  cur.execute("FETCH ALL FROM cursor_casosactivos")
+  Activos = cur.fetchall()
+
+  cur.execute("CALL sp_casoscerrados(NULL)")
+  cur.execute("FETCH ALL FROM cursor_casoscerrados")
+  Cerrados = cur.fetchall()
+
+  # sp_cuentacasos devuelve dos parametros OUT: activos y cerrados
+  cur.execute("CALL sp_cuentacasos(NULL, NULL)")
+  Total = cur.fetchone()
 
   cur.close()
   conexion.close()
 
-  return render_template('asignaciones.html', Asignaciones=Asignaciones)
+  return render_template('asignaciones.html', Activos=Activos, Cerrados=Cerrados, Total=Total)
 
 
 # El formulario necesita dos listas: pacientes sin asignacion y terapeutas activos
@@ -414,10 +438,13 @@ def planes():
   cur.execute("FETCH ALL FROM cursor_planes")
   Planes = cur.fetchall()
 
+  cur.execute("CALL sp_cuentaplanesvigentes(NULL)")
+  Total = cur.fetchone()
+
   cur.close()
   conexion.close()
 
-  return render_template('planes.html', Planes=Planes, Hoy=date.today())
+  return render_template('planes.html', Planes=Planes, Total=Total)
 
 
 @app.route('/insertar_plan')
@@ -500,14 +527,32 @@ def sesiones():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenersesiones(NULL)")
-  cur.execute("FETCH ALL FROM cursor_sesiones")
-  Sesiones = cur.fetchall()
+  # Proximas: los dias y las sesiones de hoy en adelante
+  cur.execute("CALL sp_diasproximos(NULL)")
+  cur.execute("FETCH ALL FROM cursor_diasproximos")
+  DiasProximos = cur.fetchall()
+
+  cur.execute("CALL sp_agendaproximas(NULL)")
+  cur.execute("FETCH ALL FROM cursor_agendaproximas")
+  Proximas = cur.fetchall()
+
+  cur.execute("CALL sp_cuentaagenda(NULL)")
+  Total = cur.fetchone()
+
+  # Ultimos 14 dias
+  cur.execute("CALL sp_diaspasados(NULL)")
+  cur.execute("FETCH ALL FROM cursor_diaspasados")
+  DiasPasados = cur.fetchall()
+
+  cur.execute("CALL sp_agendapasadas(NULL)")
+  cur.execute("FETCH ALL FROM cursor_agendapasadas")
+  Pasadas = cur.fetchall()
 
   cur.close()
   conexion.close()
 
-  return render_template('sesiones.html', Sesiones=Sesiones, Hoy=date.today())
+  return render_template('sesiones.html', DiasProximos=DiasProximos, Proximas=Proximas, Total=Total,
+                         DiasPasados=DiasPasados, Pasadas=Pasadas)
 
 
 @app.route('/insertar_sesion')

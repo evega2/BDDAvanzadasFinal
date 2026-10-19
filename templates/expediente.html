@@ -6,13 +6,23 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes" class="activo">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    <li><a href="/planes">Planes</a></li>
+    <li><a href="/terapeutas">Terapeutas</a></li>
+  </ul>
+</nav>
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <p class="migas"><a href="/pacientes">Pacientes</a> / {{ Resumen[1] }}</p>
-    <h1>{{ Resumen[2] }} <span class="insignia {{ Resumen[4] }}">{{ ETQ.get(Resumen[4], Resumen[4]) }}</span></h1>
+    <h1>{{ Resumen[2] }} <span class="insignia {{ Resumen[4] }}">{{ Resumen[13] }}</span></h1>
     <p class="subtitulo">{{ Resumen[3] }} años · {% if Resumen[5] %}Atiende {{ Resumen[5] }}{% else %}Sin terapeuta asignado{% endif %}</p>
   </div>
   <div class="acciones">
@@ -27,16 +37,16 @@
     <span class="detalle">{{ Resumen[8] or 0 }} faltas · {{ Resumen[9] or 0 }} canceladas</span>
   </div>
   <div class="tarjeta">
-    <span class="cifra">{% if Resumen[12] is not none %}{{ Resumen[12] }} %{% else %}-{% endif %}</span>
+    <span class="cifra">{% if Resumen[12] != None %}{{ Resumen[12] }} %{% else %}-{% endif %}</span>
     <span class="etiqueta">Adherencia</span>
     <span class="detalle">Asistidas / programadas</span>
   </div>
   <div class="tarjeta">
-    <span class="cifra chica">{% if Resumen[10] %}{{ Resumen[10].strftime('%d/%m/%Y') }}{% else %}-{% endif %}</span>
+    <span class="cifra chica">{% if Resumen[10] %}{{ Resumen[10] }}{% else %}-{% endif %}</span>
     <span class="etiqueta">Última sesión</span>
   </div>
   <div class="tarjeta">
-    <span class="cifra chica">{% if Resumen[11] %}{{ Resumen[11].strftime('%d/%m %H:%M') }}{% else %}-{% endif %}</span>
+    <span class="cifra chica">{% if Resumen[11] %}{{ Resumen[11] }}{% else %}-{% endif %}</span>
     <span class="etiqueta">Próxima sesión</span>
     {% if not Resumen[11] and Resumen[5] %}<span class="detalle"><a href="/insertar_sesion">Programar</a></span>{% endif %}
   </div>
@@ -44,7 +54,7 @@
 
 <section class="panel">
   <div class="panel-titulo"><h2>Objetivos del plan</h2></div>
-  {% if Objetivos|length == 0 %}
+  {% if Resumen[15] == 0 %}
   <p class="vacio">No tiene un plan vigente con objetivos. <a href="/insertar_plan">Crear plan</a></p>
   {% else %}
   <table class="lista">
@@ -59,14 +69,14 @@
     {% for objetivo in Objetivos %}
     <tr>
       <td>{{ objetivo[1] }}<br><span class="nota">{{ objetivo[2] }}</span></td>
-      <td class="sin-salto">{{ objetivo[3]|float }} → {{ objetivo[4]|float }}</td>
-      <td>{{ objetivo[5]|float if objetivo[5] is not none else '-' }}</td>
+      <td class="sin-salto">{{ objetivo[3] }} → {{ objetivo[4] }}</td>
+      <td>{% if objetivo[5] != None %}{{ objetivo[5] }}{% else %}-{% endif %}</td>
       <td class="sin-salto">
         <div class="barra"><div class="relleno" style="width: {{ objetivo[6] }}%"></div></div>
         {{ objetivo[6] }} %
         {% if objetivo[7] == 'logrado' %}<span class="insignia logrado">Logrado</span>{% endif %}
       </td>
-      <td class="sin-salto">{% if objetivo[8] %}{{ objetivo[8].strftime('%d/%m/%Y') }}{% endif %}</td>
+      <td class="sin-salto">{% if objetivo[8] %}{{ objetivo[8] }}{% endif %}</td>
       <td>
         <form action="/avance_objetivo/{{ objetivo[0] }}" method="POST" class="en-linea sin-salto">
           <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
@@ -82,7 +92,7 @@
 
 <section class="panel">
   <div class="panel-titulo"><h2>Acuerdos y tareas</h2></div>
-  {% if Acuerdos|length == 0 %}
+  {% if Resumen[16] == 0 %}
   <p class="vacio">No hay acuerdos registrados.</p>
   {% else %}
   <table class="lista">
@@ -90,10 +100,10 @@
     <tr>
       <td>{{ acuerdo[1] }}<br><span class="nota">Acordado en la sesión {{ acuerdo[2] }}</span></td>
       <td class="sin-salto">
-        {% if acuerdo[3] %}{{ acuerdo[3].strftime('%d/%m/%Y') }}{% endif %}
+        {% if acuerdo[3] %}{{ acuerdo[3] }}{% endif %}
         {% if acuerdo[5] %}<span class="insignia vencido">Vencido</span>{% endif %}
       </td>
-      <td><span class="insignia {{ acuerdo[4] }}">{{ ETQ.get(acuerdo[4], acuerdo[4]) }}</span></td>
+      <td><span class="insignia {{ acuerdo[4] }}">{{ acuerdo[6] }}</span></td>
       <td class="sin-salto">
         {% if acuerdo[4] == 'pendiente' %}
         <form action="/estado_acuerdo/{{ acuerdo[0] }}" method="POST" class="en-linea">
@@ -108,8 +118,7 @@
   </table>
   {% endif %}
 
-  {% set cerradas = Sesiones|selectattr(4, 'equalto', 'cerrada')|list %}
-  {% if cerradas|length > 0 %}
+  {% if Resumen[7] > 0 %}
   <details class="grupo">
     <summary>Agregar acuerdo</summary>
     <form action="/registra_acuerdo" method="POST">
@@ -119,8 +128,8 @@
         <td><label for="id_sesion">Sesión</label></td>
         <td>
           <select id="id_sesion" name="id_sesion" required>
-            {% for sesion in cerradas %}
-            <option value="{{ sesion[0] }}">Sesión {{ sesion[1] }} · {{ sesion[2].strftime('%d/%m/%Y') }}</option>
+            {% for sesion in Cerradas %}
+            <option value="{{ sesion[0] }}">Sesión {{ sesion[1] }} · {{ sesion[2] }}</option>
             {% endfor %}
           </select>
         </td>
@@ -145,31 +154,31 @@
 
 <section class="panel">
   <div class="panel-titulo"><h2>Historial de sesiones</h2></div>
-  {% if Sesiones|length == 0 %}
+  {% if Resumen[6] == 0 %}
   <p class="vacio">Todavía no tiene sesiones.</p>
   {% else %}
   <table class="lista">
-    {% for sesion in Sesiones[:10] %}
+    {% for sesion in Sesiones %}
     <tr>
       <td class="sin-salto">Sesión {{ sesion[1] }}</td>
-      <td class="sin-salto">{{ sesion[2].strftime('%d/%m/%Y %H:%M') }}</td>
-      <td>{{ ETQ.get(sesion[3], sesion[3]) }}</td>
+      <td class="sin-salto">{{ sesion[2] }}</td>
+      <td>{{ sesion[3] }}</td>
       <td>{{ sesion[5] }}</td>
-      <td><span class="insignia {{ sesion[4] }}">{{ ETQ.get(sesion[4], sesion[4]) }}</span></td>
+      <td><span class="insignia {{ sesion[4] }}">{{ sesion[6] }}</span></td>
     </tr>
     {% endfor %}
   </table>
-  {% if Sesiones|length > 10 %}
+  {% if Resumen[14] > 0 %}
   <details class="grupo">
-    <summary>Ver las {{ Sesiones|length - 10 }} sesiones anteriores</summary>
+    <summary>Ver las {{ Resumen[14] }} sesiones anteriores</summary>
     <table class="lista">
-      {% for sesion in Sesiones[10:] %}
+      {% for sesion in Anteriores %}
     <tr>
       <td class="sin-salto">Sesión {{ sesion[1] }}</td>
-      <td class="sin-salto">{{ sesion[2].strftime('%d/%m/%Y %H:%M') }}</td>
-      <td>{{ ETQ.get(sesion[3], sesion[3]) }}</td>
+      <td class="sin-salto">{{ sesion[2] }}</td>
+      <td>{{ sesion[3] }}</td>
       <td>{{ sesion[5] }}</td>
-      <td><span class="insignia {{ sesion[4] }}">{{ ETQ.get(sesion[4], sesion[4]) }}</span></td>
+      <td><span class="insignia {{ sesion[4] }}">{{ sesion[6] }}</span></td>
     </tr>
       {% endfor %}
     </table>
@@ -178,7 +187,13 @@
   {% endif %}
 </section>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

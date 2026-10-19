@@ -6,13 +6,23 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/" class="activo">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    <li><a href="/planes">Planes</a></li>
+    <li><a href="/terapeutas">Terapeutas</a></li>
+  </ul>
+</nav>
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Inicio</h1>
-    <p class="subtitulo">{{ Fecha|capitalize }}</p>
+    <p class="subtitulo">{{ Resumen[6] }}</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_sesion">+ Programar sesión</a>
@@ -31,13 +41,13 @@
     <span class="etiqueta">Casos activos</span>
     <span class="detalle">{{ Resumen[0] }} pacientes activos</span>
   </div>
-  <div class="tarjeta {% if Pendientes|length > 0 %}alerta{% endif %}">
-    <span class="cifra">{{ Pendientes|length }}</span>
+  <div class="tarjeta {% if Resumen[7] > 0 %}alerta{% endif %}">
+    <span class="cifra">{{ Resumen[7] }}</span>
     <span class="etiqueta">Pendientes</span>
     <span class="detalle">Requieren seguimiento</span>
   </div>
   <div class="tarjeta">
-    <span class="cifra">{% if Resumen[4] is not none %}{{ Resumen[4] }} %{% else %}-{% endif %}</span>
+    <span class="cifra">{% if Resumen[4] != None %}{{ Resumen[4] }} %{% else %}-{% endif %}</span>
     <span class="etiqueta">Adherencia promedio</span>
     <span class="detalle">Sesiones asistidas / programadas</span>
   </div>
@@ -57,26 +67,26 @@
       <h2>Próximas sesiones</h2>
       <a href="/sesiones">Ver agenda</a>
     </div>
-    {% if Proximas|length == 0 %}
+    {% if Resumen[3] == 0 %}
     <p class="vacio">No hay sesiones programadas en los próximos 7 días.</p>
     {% else %}
     <table class="lista">
-      {% for sesion in Proximas[:8] %}
+      {% for sesion in Proximas %}
       <tr>
         <td class="sin-salto">
-          <b>{% if sesion[1].date() == Hoy %}Hoy{% else %}{{ DIAS[sesion[1].weekday()]|capitalize }} {{ sesion[1].strftime('%d/%m') }}{% endif %}</b><br>
-          <span class="nota">{{ sesion[1].strftime('%H:%M') }}</span>
+          <b>{% if sesion[8] %}Hoy{% else %}{{ sesion[9] }}{% endif %}</b><br>
+          <span class="nota">{{ sesion[1] }}</span>
         </td>
         <td>
           <a href="/expediente/{{ sesion[7] }}">{{ sesion[3] }}</a><br>
-          <span class="nota">con {{ sesion[4] }} · {{ ETQ.get(sesion[5], sesion[5]) }}</span>
+          <span class="nota">con {{ sesion[4] }} · {{ sesion[5] }}</span>
         </td>
-        <td><span class="insignia {{ sesion[6] }}">{{ ETQ.get(sesion[6], sesion[6]) }}</span></td>
+        <td><span class="insignia {{ sesion[6] }}">{{ sesion[10] }}</span></td>
       </tr>
       {% endfor %}
     </table>
-    {% if Proximas|length > 8 %}
-    <p class="nota"><a href="/sesiones">{{ Proximas|length - 8 }} sesiones más esta semana</a></p>
+    {% if Resumen[14] > 0 %}
+    <p class="nota"><a href="/sesiones">{{ Resumen[14] }} sesiones más esta semana</a></p>
     {% endif %}
     {% endif %}
   </section>
@@ -85,41 +95,116 @@
     <div class="panel-titulo">
       <h2>Pendientes</h2>
     </div>
-    {% if Pendientes|length == 0 %}
+    {% if Resumen[7] == 0 %}
     <p class="vacio">No hay pendientes. Todo está al día.</p>
     {% endif %}
 
-    {% set grupos = [
-      ('Sesión sin cerrar', 'Sesiones con fecha pasada que no se cerraron.'),
-      ('Sin sesión reciente', 'Casos activos sin una sesión en los últimos 30 días.'),
-      ('Acuerdo vencido', 'Tareas acordadas que pasaron su fecha límite.'),
-      ('Sin plan terapéutico', 'Casos de más de dos semanas sin plan.'),
-      ('Plan sin revisar', 'Planes con la fecha de revisión vencida.'),
-      ('Objetivo vencido', 'Objetivos que no se alcanzaron en la fecha prevista.')
-    ] %}
-    {% for tipo, descripcion in grupos %}
-    {% set filas = Pendientes|selectattr(0, 'equalto', tipo)|list %}
-    {% if filas|length > 0 %}
-    <details class="grupo" {% if loop.first %}open{% endif %}>
-      <summary>{{ tipo }} <span class="conteo">{{ filas|length }}</span></summary>
-      <p class="nota">{{ descripcion }}</p>
+    {% if Resumen[8] > 0 %}
+    <details class="grupo" open>
+      <summary>Sesión sin cerrar <span class="conteo">{{ Resumen[8] }}</span></summary>
+      <p class="nota">Sesiones con fecha pasada que no se cerraron.</p>
       <table class="lista">
-        {% for pendiente in filas %}
+        {% for pendiente in PendSesiones %}
         <tr>
-          <td><a href="/expediente/{{ pendiente[5] }}">{{ pendiente[6] }}</a><br><span class="nota">{{ pendiente[1] }}</span></td>
-          <td>{{ pendiente[3] }}<br><span class="nota">{{ pendiente[2] }}</span></td>
-          <td class="sin-salto nota">{% if pendiente[4] %}{{ pendiente[4].strftime('%d/%m/%Y') }}{% endif %}</td>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
         </tr>
         {% endfor %}
       </table>
     </details>
     {% endif %}
-    {% endfor %}
+
+    {% if Resumen[9] > 0 %}
+    <details class="grupo">
+      <summary>Sin sesión reciente <span class="conteo">{{ Resumen[9] }}</span></summary>
+      <p class="nota">Casos activos sin una sesión en los últimos 30 días.</p>
+      <table class="lista">
+        {% for pendiente in PendSinSesion %}
+        <tr>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{% if pendiente[2] != None %}Última sesión cerrada hace {{ pendiente[2] }} días{% else %}Ninguna sesión cerrada{% endif %}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
+
+    {% if Resumen[10] > 0 %}
+    <details class="grupo">
+      <summary>Acuerdo vencido <span class="conteo">{{ Resumen[10] }}</span></summary>
+      <p class="nota">Tareas acordadas que pasaron su fecha límite.</p>
+      <table class="lista">
+        {% for pendiente in PendAcuerdos %}
+        <tr>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
+
+    {% if Resumen[11] > 0 %}
+    <details class="grupo">
+      <summary>Sin plan terapéutico <span class="conteo">{{ Resumen[11] }}</span></summary>
+      <p class="nota">Casos de más de dos semanas sin plan.</p>
+      <table class="lista">
+        {% for pendiente in PendSinPlan %}
+        <tr>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
+
+    {% if Resumen[12] > 0 %}
+    <details class="grupo">
+      <summary>Plan sin revisar <span class="conteo">{{ Resumen[12] }}</span></summary>
+      <p class="nota">Planes con la fecha de revisión vencida.</p>
+      <table class="lista">
+        {% for pendiente in PendPlanes %}
+        <tr>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
+
+    {% if Resumen[13] > 0 %}
+    <details class="grupo">
+      <summary>Objetivo vencido <span class="conteo">{{ Resumen[13] }}</span></summary>
+      <p class="nota">Objetivos que no se alcanzaron en la fecha prevista.</p>
+      <table class="lista">
+        {% for pendiente in PendObjetivos %}
+        <tr>
+          <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
+          <td>{{ pendiente[2] }}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
   </section>
 
 </div>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

@@ -10,12 +10,12 @@ ProyectoFinal/
 ├── app.py                     rutas de Flask
 ├── sql/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
-│   ├── 02_tablas.sql          10 tablas con sus restricciones
+│   ├── 02_tablas.sql          10 tablas con sus restricciones y 3 catálogos de texto
 │   ├── 03_datos.sql           datos ficticios (generados)
-│   ├── 04_procedimientos.sql  3 funciones y 32 stored procedures
-│   ├── 05_actualizacion_inicio.sql  solo para bases cargadas antes del rediseño
+│   ├── 04_procedimientos.sql  2 funciones, 6 vistas y 48 stored procedures
+│   ├── 05_actualizacion_clase.sql  solo para bases cargadas con la versión anterior
 │   └── generar_datos.py       vuelve a generar 03_datos.sql
-├── templates/                 16 plantillas (navbar.html y footer.html se incluyen en todas)
+├── templates/                 14 plantillas (cada una trae su barra de navegación y su pie)
 └── static/css/estilo.css
 ```
 
@@ -54,8 +54,8 @@ ProyectoFinal/
 
    ```sql
    BEGIN;
-   CALL sp_obtenerpendientes(NULL);
-   FETCH ALL FROM cursor_pendientes;
+   CALL sp_pendsesiones(NULL);
+   FETCH ALL FROM cursor_pendsesiones;
    COMMIT;
    ```
 
@@ -69,15 +69,20 @@ ProyectoFinal/
 
    y abre `http://<IP externa de la VM>:5000`.
 
-## Actualizar una instalación anterior (rediseño de la interfaz)
+## Actualizar una instalación anterior
 
 Si la base ya estaba cargada, no hace falta recrearla. Sube el nuevo `ProyectoFinal.tar.gz`,
-extráelo encima del anterior y aplica solo el parche:
+extráelo encima del anterior, borra los procedimientos anteriores y vuelve a cargar los nuevos:
 
 ```bash
 cd ~/Proyectos/ProyectoFinal/sql
-psql -U terapia_user -d terapia -f 05_actualizacion_inicio.sql
+psql -U terapia_user -d terapia -f 05_actualizacion_clase.sql
+psql -U terapia_user -d terapia -f 04_procedimientos.sql
 ```
+
+`05_actualizacion_clase.sql` crea las tablas de catálogo (`etiquetas`, `dias_semana`, `meses`) y
+no modifica los datos. Si en tu VM sobra la carpeta vieja, borra también `templates/navbar.html`
+y `templates/footer.html` (ya no se usan).
 
 Después reinicia Flask (Ctrl+C y `flask run --host=0.0.0.0`): sin reiniciar, Flask sigue usando
 las plantillas viejas.

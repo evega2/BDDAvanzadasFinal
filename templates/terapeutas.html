@@ -6,13 +6,23 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    <li><a href="/planes">Planes</a></li>
+    <li><a href="/terapeutas" class="activo">Terapeutas</a></li>
+  </ul>
+</nav>
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Terapeutas</h1>
-    <p class="subtitulo">{{ Terapeutas|length }} registrados</p>
+    <p class="subtitulo">{{ Total[0] }} registrados</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_terapeuta">+ Registrar terapeuta</a>
@@ -35,12 +45,18 @@
     <td class="sin-salto nota">{{ terapeuta[3] }}</td>
     <td>{{ terapeuta[4] or '' }}<br><span class="nota">{{ terapeuta[5] or '' }}</span></td>
     <td>{{ terapeuta[8] }}</td>
-    <td><span class="insignia {{ terapeuta[7] }}">{{ ETQ.get(terapeuta[7], terapeuta[7]) }}</span></td>
+    <td><span class="insignia {{ terapeuta[7] }}">{{ terapeuta[9] }}</span></td>
   </tr>
   {% endfor %}
 </table>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

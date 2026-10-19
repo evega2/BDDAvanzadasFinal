@@ -4,8 +4,6 @@ from datetime import date, datetime
 import os
 import psycopg
 from psycopg import errors
-from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
@@ -16,13 +14,6 @@ DB_NAME = os.environ.get('DB_NAME', 'terapia')
 DB_USER = os.environ.get('DB_USER', 'terapia_user')
 DB_PASSWORD = os.environ['DB_PASSWORD']
 app.secret_key = os.environ['SECRET_KEY']
-
-MONGO_URI = os.environ.get('MONGO_URI', 'mongodb://localhost:27017')
-MONGO_DB = os.environ.get('MONGO_DB', 'terapia')
-
-# El cliente de MongoDB no se conecta hasta la primera operacion.
-# Con un timeout corto, si Mongo no esta prendido la pagina sigue funcionando sin notas.
-mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=1500)
 
 
 def conectar():
@@ -1127,22 +1118,8 @@ def estado_sesion(id_sesion):
 
 
 # =====================================================================
-# Detalle de sesion: datos, actividades (PostgreSQL) y notas (MongoDB)
+# Detalle de sesion: datos, actividades e historial de estados
 # =====================================================================
-
-# Coleccion notas_sesion: un documento por nota, con texto libre de longitud variable.
-# Si MongoDB no esta disponible se regresa None y la pagina lo indica.
-# Cada nota se regresa como (texto, autor, fecha en texto), igual que una fila de PostgreSQL.
-def leer_notas(id_sesion):
-  try:
-    Notas = []
-    for nota in mongo[MONGO_DB]['notas_sesion'].find({'id_sesion': id_sesion}).sort('fecha', -1):
-      Notas.append((nota['texto'], nota['autor'], nota['fecha'].strftime('%d/%m/%Y %H:%M')))
-    return Notas
-  except PyMongoError:
-    return None
-
-
 @app.route('/sesion/<int:id_sesion>')
 def sesion(id_sesion):
   acceso = revisar_acceso(['administrador', 'terapeuta'])
@@ -1179,8 +1156,7 @@ def sesion(id_sesion):
   conexion.close()
 
   return render_template('sesion.html', Sesion=Sesion, Actividades=Actividades, Objetivos=Objetivos,
-                         Historial=Historial, Estados=Estados, Modalidades=obtener_modalidades(),
-                         Notas=leer_notas(id_sesion))
+                         Historial=Historial, Estados=Estados, Modalidades=obtener_modalidades())
 
 
 @app.route('/actualizar_sesion', methods=['POST'])
@@ -1222,36 +1198,6 @@ def registra_actividad():
   else:
     ejecutar("CALL sp_insertaactividad(%s, %s, %s)", (id_sesion, id_objetivo, descripcion),
              'Actividad registrada.')
-  return redirect(url_for('sesion', id_sesion=id_sesion))
-
-
-@app.route('/registra_nota', methods=['POST'])
-def registra_nota():
-  acceso = revisar_acceso(['administrador', 'terapeuta'])
-  if acceso:
-    return acceso
-  id_sesion = int(request.form['id_sesion'])
-  texto = request.form['texto'].strip()
-  Sesion = obtener_sesion(id_sesion)
-  if Sesion is None or not sesion_permitida(Sesion):
-    flash('No puedes modificar esa sesión.', 'error')
-    return redirect(url_for('sesiones'))
-  if not texto:
-    flash('La nota está vacía.', 'error')
-    return redirect(url_for('sesion', id_sesion=id_sesion))
-
-  nota = {
-    'id_sesion': id_sesion,
-    'id_paciente': Sesion[13],
-    'autor': session['usuario'],
-    'texto': texto,
-    'fecha': datetime.now()
-  }
-  try:
-    mongo[MONGO_DB]['notas_sesion'].insert_one(nota)
-    flash('Nota guardada.', 'exito')
-  except PyMongoError:
-    flash('No se pudo guardar la nota: MongoDB no está disponible.', 'error')
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 

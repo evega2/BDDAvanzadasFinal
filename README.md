@@ -1,6 +1,6 @@
 # ALMA - Seguimiento terapéutico (Proyecto Final)
 
-Aplicación Flask + PostgreSQL (+ MongoDB para las notas de sesión) con el estilo de clase:
+Aplicación Flask + PostgreSQL con el estilo de clase:
 stored procedures con refcursor, `conectar()`, plantillas Jinja y estilos en `static/css/estilo.css`.
 
 ## Estructura
@@ -45,13 +45,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
    tar -xzf ProyectoFinal.tar.gz
    ```
 
-2. Instala la librería de MongoDB para Python (Flask y psycopg ya los tienes):
-
-   ```bash
-   pip3 install pymongo
-   ```
-
-3. Crea tu archivo de variables y cárgalo. Elige una contraseña nueva para la base
+2. Crea tu archivo de variables y cárgalo. Elige una contraseña nueva para la base
    (`terapia2026` ya quedó publicada en el historial de git) y genera la `SECRET_KEY`:
 
    ```bash
@@ -64,14 +58,14 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
 
    `source alma.env` se repite cada vez que abres una terminal nueva.
 
-4. Crea el rol y la base. La contraseña sale de la variable, no está escrita en ningún archivo:
+3. Crea el rol y la base. La contraseña sale de la variable, no está escrita en ningún archivo:
 
    ```bash
    cd ~/Proyectos/ProyectoFinal/sql
    sudo -u postgres psql -v clave="$DB_PASSWORD" < 01_crear_bd.sql
    ```
 
-5. Carga los scripts en este orden (los triggers van al final para que la carga de datos no
+4. Carga los scripts en este orden (los triggers van al final para que la carga de datos no
    llene la bitácora):
 
    ```bash
@@ -83,7 +77,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
    psql -U terapia_user -d terapia -f 06_triggers.sql
    ```
 
-6. Fija las contraseñas de los usuarios (pide la contraseña sin mostrarla):
+5. Fija las contraseñas de los usuarios (pide la contraseña sin mostrarla):
 
    ```bash
    cd ~/Proyectos/ProyectoFinal
@@ -91,7 +85,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
    python3 fijar_contrasenas.py admin      # solo uno
    ```
 
-7. Arranca la aplicación:
+6. Arranca la aplicación:
 
    ```bash
    export FLASK_APP=app.py
@@ -109,17 +103,12 @@ Las tablas cambiaron (26 en lugar de 13), así que hay que recrear la base:
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"
 ```
 
-y repetir los pasos 3 a 6. Borra también la carpeta vieja del proyecto antes de extraer la nueva.
+y repetir los pasos 2 a 5. Borra también la carpeta vieja del proyecto antes de extraer la nueva.
 
-## MongoDB
+## MongoDB (pendiente)
 
-Las notas de sesión se guardan en la colección `notas_sesion` de la base `MONGO_DB`. Si MongoDB
-no está corriendo, la aplicación funciona igual y el detalle de la sesión avisa que las notas no
-están disponibles. Para revisar las notas:
-
-```bash
-mongosh terapia --eval "db.notas_sesion.find().sort({fecha: -1}).limit(5)"
-```
+MongoDB no se evalúa en esta entrega; se integrará cuando se vea en clase (cuestionarios,
+bitácoras emocionales, notas y resúmenes de sesión).
 
 ## Cambiar la contraseña de la base
 

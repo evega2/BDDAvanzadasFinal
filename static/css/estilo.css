@@ -375,8 +375,6 @@ input.medio { min-width: 140px; width: 150px; }
 .acceso button { margin-top: 12px; }
 
 /* ---------- Detalle de sesion ---------- */
-.nota-sesion { border-left: 3px solid var(--marca-tinte); padding: 4px 0 4px 12px; margin-bottom: 12px; }
-.nota-sesion p { margin: 0 0 2px; white-space: pre-wrap; }
 .panel textarea { width: 100%; min-width: 0; }
 
 /* ---------- Consultas ---------- */

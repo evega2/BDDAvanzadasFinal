@@ -175,29 +175,6 @@
 
 <div class="columnas">
 <section class="panel">
-  <div class="panel-titulo"><h2>Notas de la sesión</h2><span class="nota">MongoDB · notas_sesion</span></div>
-  {% if Notas == None %}
-  <p class="vacio">MongoDB no está disponible en este momento: las notas no se pueden leer ni guardar.</p>
-  {% else %}
-  {% if not Notas %}
-  <p class="vacio">Todavía no hay notas.</p>
-  {% endif %}
-  {# nota: [0] texto, [1] autor, [2] fecha #}
-  {% for nota in Notas %}
-  <div class="nota-sesion">
-    <p>{{ nota[0] }}</p>
-    <span class="nota">{{ nota[1] }} · {{ nota[2] }}</span>
-  </div>
-  {% endfor %}
-  <form action="/registra_nota" method="POST">
-    <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
-    <textarea name="texto" rows="3" required placeholder="Escribe una nota"></textarea>
-    <p><button type="submit">Guardar nota</button></p>
-  </form>
-  {% endif %}
-</section>
-
-<section class="panel">
   <div class="panel-titulo"><h2>Historial de estados</h2></div>
   {% if not Historial %}
   <p class="vacio">El estado no ha cambiado desde que se programó.</p>

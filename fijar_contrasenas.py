@@ -23,7 +23,8 @@ usuarios = sys.argv[1:]
 if not usuarios:
   cur.execute("CALL sp_obtenerusuarios(NULL)")
   cur.execute("FETCH ALL FROM cursor_usuarios")
-  usuarios = [usuario[1] for usuario in cur.fetchall()]
+  for usuario in cur.fetchall():
+    usuarios.append(usuario[1])
 
 contrasena = os.environ.get('ALMA_PASSWORD')
 if not contrasena:

@@ -47,20 +47,13 @@ ROLES = [
   ('auditor', 'Solo lectura de la bitácora y de los indicadores agregados'),
 ]
 
-TIPOS_ACTIVIDAD = [
-  ('Psicoeducación', 'Explicación de conceptos sobre el problema y el tratamiento'),
-  ('Reestructuración cognitiva', 'Identificar y cuestionar pensamientos automáticos'),
-  ('Entrenamiento en respiración', 'Respiración diafragmática y control de la activación'),
-  ('Relajación muscular progresiva', 'Tensar y relajar grupos musculares'),
-  ('Revisión de tareas', 'Revisión de los acuerdos de la sesión anterior'),
-  ('Exposición gradual', 'Acercamiento progresivo a situaciones evitadas'),
-  ('Activación conductual', 'Programación de actividades agradables o con sentido'),
-  ('Solución de problemas', 'Definir el problema, generar opciones y elegir una'),
-  ('Mindfulness', 'Ejercicios de atención plena'),
-  ('Registro de emociones', 'Revisión del registro emocional de la semana'),
-  ('Entrenamiento en habilidades sociales', 'Ensayo de conductas asertivas'),
-  ('Aplicación de cuestionario', 'Aplicación de un instrumento simulado'),
-]
+ACTIVIDADES = ['Psicoeducación sobre el problema y el tratamiento',
+               'Reestructuración cognitiva de pensamientos automáticos',
+               'Entrenamiento en respiración diafragmática', 'Relajación muscular progresiva',
+               'Revisión de las tareas de la sesión anterior', 'Exposición gradual a situaciones evitadas',
+               'Activación conductual: programar actividades agradables', 'Solución de problemas',
+               'Ejercicio de atención plena', 'Revisión del registro emocional de la semana',
+               'Ensayo de conductas asertivas', 'Aplicación de un cuestionario simulado']
 
 OBSERVACIONES = ['Paciente participativo, buena disposición.', 'Refiere mejoría en el sueño.',
                  'Se observa ansiedad al hablar del trabajo.', 'Cumplió parcialmente las tareas.',
@@ -125,24 +118,27 @@ sql.append('-- =================================================================
 sql.append('BEGIN;')
 sql.append('')
 
-# --- Catálogos de texto para la pantalla -------------------------------
-ETIQUETAS = [
-  ('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta'),
-  ('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado'),
-  ('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado'),
-  ('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'), ('descartado', 'Descartado'),
-  ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado'),
-  ('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
-  ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió'),
-  ('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica'),
-  ('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado'),
+# --- Catálogos (valor que se guarda, texto que se muestra) ------------
+CATALOGOS = [
+  ('generos', [('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro'), ('NO_ESPECIFICADO', 'No especificado')]),
+  ('estados_paciente', [('activo', 'Activo'), ('inactivo', 'Inactivo'), ('alta', 'Alta')]),
+  ('estados_terapeuta', [('activo', 'Activo'), ('inactivo', 'Inactivo')]),
+  ('estados_asignacion', [('activa', 'Activo'), ('suspendida', 'Suspendido'), ('finalizada', 'Cerrado')]),
+  ('estados_plan', [('vigente', 'Vigente'), ('en_revision', 'En revisión'), ('cerrado', 'Cerrado')]),
+  ('estados_objetivo', [('pendiente', 'Pendiente'), ('en_progreso', 'En progreso'), ('logrado', 'Logrado'),
+                        ('descartado', 'Descartado')]),
+  ('estados_sesion', [('programada', 'Programada'), ('confirmada', 'Confirmada'), ('en_curso', 'En curso'),
+                      ('cerrada', 'Cerrada'), ('cancelada', 'Cancelada'), ('no_asistio', 'No asistió')]),
+  ('estados_acuerdo', [('pendiente', 'Pendiente'), ('cumplido', 'Cumplido'), ('cancelado', 'Cancelado')]),
+  ('modalidades', [('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica')]),
 ]
 DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
          'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-sql.append('INSERT INTO etiquetas (valor, texto) VALUES')
-sql.append(',\n'.join(fila(e) for e in ETIQUETAS) + ';')
-sql.append('')
+for tabla, valores in CATALOGOS:
+  sql.append('INSERT INTO ' + tabla + ' (valor, texto) VALUES')
+  sql.append(',\n'.join(fila(v) for v in valores) + ';')
+  sql.append('')
 sql.append('INSERT INTO dias_semana (numero, nombre) VALUES')
 sql.append(',\n'.join(fila((i + 1, d)) for i, d in enumerate(DIAS)) + ';')
 sql.append('')
@@ -150,23 +146,12 @@ sql.append('INSERT INTO meses (numero, nombre) VALUES')
 sql.append(',\n'.join(fila((i + 1, m)) for i, m in enumerate(MESES)) + ';')
 sql.append('')
 
-sql.append("INSERT INTO modalidades (codigo, nombre) VALUES")
-sql.append("('presencial', 'Presencial'), ('videollamada', 'Videollamada'), ('telefonica', 'Telefónica');")
-sql.append('')
-sql.append("INSERT INTO estados_sesion (codigo, nombre, permite_cambios) VALUES")
-sql.append("('programada', 'Programada', true), ('confirmada', 'Confirmada', true), ('en_curso', 'En curso', true),")
-sql.append("('cerrada', 'Cerrada', false), ('cancelada', 'Cancelada', true), ('no_asistio', 'No asistió', true);")
-sql.append('')
-
-# --- Áreas, roles y tipos de actividad ----------------------------------
+# --- Áreas y roles ------------------------------------------------------
 sql.append('INSERT INTO areas (nombre, descripcion) VALUES')
 sql.append(',\n'.join(fila(a) for a in AREAS) + ';')
 sql.append('')
 sql.append('INSERT INTO roles (nombre, descripcion) VALUES')
 sql.append(',\n'.join(fila(r) for r in ROLES) + ';')
-sql.append('')
-sql.append('INSERT INTO tipos_actividad (nombre, descripcion) VALUES')
-sql.append(',\n'.join(fila(t) for t in TIPOS_ACTIVIDAD) + ';')
 sql.append('')
 
 # --- Terapeutas --------------------------------------------------------
@@ -272,20 +257,11 @@ sql.append('                      observaciones, proxima_accion, estado) VALUES'
 sql.append(',\n'.join(fila(s) for s in sesiones) + ';')
 sql.append('')
 
-# --- Actividades de las sesiones cerradas (1 o 2 por sesión) ------------
-actividades = []
-for id_ses, s in enumerate(sesiones, start=1):
-  if s[8] == 'cerrada':
-    for tipo in random.sample(range(1, len(TIPOS_ACTIVIDAD) + 1), random.randint(1, 2)):
-      actividades.append((id_ses, tipo, None, random.choice([10, 15, 20, 25])))
-sql.append('INSERT INTO actividades_sesion (id_sesion, id_tipo_actividad, descripcion, duracion_min) VALUES')
-sql.append(',\n'.join(fila(x) for x in actividades) + ';')
-sql.append('')
-
 # --- Planes, objetivos y avances --------------------------------------
 planes = []
 objetivos = []
 avances = []
+objetivos_caso = {}     # id_asignacion -> ids de los objetivos de su plan (para las actividades)
 for id_asig, a in enumerate(asignaciones, start=1):
   if a[5] == 'activa' and id_asig % 9 == 0:
     continue      # algunas asignaciones activas todavía no tienen plan (pendiente)
@@ -328,6 +304,9 @@ for id_asig, a in enumerate(asignaciones, start=1):
       fecha_obj = HOY + timedelta(days=random.randint(15, 120))
     objetivos.append((id_plan, descripcion, indicador, inicial, meta, actual,
                       fecha_obj.isoformat(), est, ultima))
+    if id_asig not in objetivos_caso:
+      objetivos_caso[id_asig] = []
+    objetivos_caso[id_asig].append(len(objetivos))
 
 sql.append('INSERT INTO planes_terapeuticos (id_asignacion, objetivo_general, enfoque, fecha_inicio, fecha_revision, estado) VALUES')
 sql.append(',\n'.join(fila(p) for p in planes) + ';')
@@ -338,6 +317,20 @@ sql.append(',\n'.join(fila(o) for o in objetivos) + ';')
 sql.append('')
 sql.append('INSERT INTO avances_objetivo (id_objetivo, fecha, valor_observado) VALUES')
 sql.append(',\n'.join(fila(v) for v in avances) + ';')
+sql.append('')
+
+# --- Actividades de las sesiones cerradas (1 o 2 por sesión) ------------
+# Si el caso tiene plan, la actividad se liga a uno de sus objetivos; si no, queda sin objetivo.
+actividades = []
+for id_ses, s in enumerate(sesiones, start=1):
+  if s[8] == 'cerrada':
+    for descripcion in random.sample(ACTIVIDADES, random.randint(1, 2)):
+      id_objetivo = None
+      if s[0] in objetivos_caso:
+        id_objetivo = random.choice(objetivos_caso[s[0]])
+      actividades.append((id_ses, id_objetivo, descripcion, s[2]))
+sql.append('INSERT INTO actividades_sesion (id_sesion, id_objetivo, descripcion, fecha_registro) VALUES')
+sql.append(',\n'.join(fila(x) for x in actividades) + ';')
 sql.append('')
 
 # --- Acuerdos ----------------------------------------------------------
@@ -362,16 +355,16 @@ sql.append(',\n'.join(fila(x) for x in acuerdos) + ';')
 sql.append('')
 
 # --- Usuarios -----------------------------------------------------------
-# password_hash = '!' no corresponde a ninguna contraseña: nadie puede entrar
+# contrasena_hash = '!' no corresponde a ninguna contraseña: nadie puede entrar
 # hasta correr fijar_contrasenas.py. Roles: 1 administrador, 2 recepcion,
 # 3 terapeuta, 4 auditor. Cada terapeuta tiene su usuario (el 12 inactivo).
-usuarios = [('admin', '!', 'Administración ALMA', 'admin@terapia.mx', 1, None, True),
-            ('recepcion', '!', 'Recepción ALMA', 'recepcion@terapia.mx', 2, None, True),
-            ('auditor', '!', 'Auditoría ALMA', 'auditoria@terapia.mx', 4, None, True)]
+usuarios = [('admin', '!', 1, None, True),
+            ('recepcion', '!', 2, None, True),
+            ('auditor', '!', 4, None, True)]
 for i, t in enumerate(terapeutas, start=1):
   usuario = sin_acentos(t[0])[0] + sin_acentos(t[1].split()[0]) + str(i)
-  usuarios.append((usuario, '!', t[0] + ' ' + t[1], None, 3, i, t[6] == 'activo'))
-sql.append('INSERT INTO usuarios (nombre_usuario, password_hash, nombre_completo, email, id_rol, id_terapeuta, activo) VALUES')
+  usuarios.append((usuario, '!', 3, i, t[6] == 'activo'))
+sql.append('INSERT INTO usuarios (usuario, contrasena_hash, id_rol, id_terapeuta, activo) VALUES')
 sql.append(',\n'.join(fila(u) for u in usuarios) + ';')
 sql.append('')
 

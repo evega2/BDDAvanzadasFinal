@@ -1,9 +1,7 @@
 from flask import Flask, request, render_template, redirect, url_for, session, flash
 from werkzeug.security import generate_password_hash, check_password_hash
-from functools import wraps
 from datetime import date, datetime
 import os
-import re
 import psycopg
 from psycopg import errors
 from pymongo import MongoClient
@@ -46,22 +44,19 @@ def conectar():
 # Inicio de sesion, roles y manejo de errores
 # =====================================================================
 
-# Decorador: la ruta exige haber iniciado sesion y, si se dan roles, tener uno de ellos.
-#   @requiere()                                  cualquier usuario con sesion
-#   @requiere('administrador', 'recepcion')      solo esos roles
-def requiere(*roles):
-  def decorador(funcion):
-    @wraps(funcion)
-    def envoltura(*args, **kwargs):
-      if 'id_usuario' not in session:
-        flash('Inicia sesión para continuar.', 'aviso')
-        return redirect(url_for('login', siguiente=request.path))
-      if roles and session['rol'] not in roles:
-        flash('Tu usuario no tiene acceso a esa sección.', 'error')
-        return redirect(url_for('principal'))
-      return funcion(*args, **kwargs)
-    return envoltura
-  return decorador
+# Revisa que haya una sesion iniciada y, si se dan roles, que el usuario tenga uno de ellos.
+# Regresa la redireccion que toca, o None si puede pasar. Cada ruta privada empieza con:
+#   acceso = revisar_acceso(['administrador', 'recepcion'])     ([] = cualquier usuario)
+#   if acceso:
+#     return acceso
+def revisar_acceso(roles):
+  if 'id_usuario' not in session:
+    flash('Inicia sesión para continuar.', 'aviso')
+    return redirect(url_for('login', siguiente=request.path))
+  if roles and session['rol'] not in roles:
+    flash('Tu usuario no tiene acceso a esa sección.', 'error')
+    return redirect(url_for('principal'))
+  return None
 
 
 # Un terapeuta solo ve lo suyo: los SP reciben su id. Los demas roles mandan NULL (todo).
@@ -79,6 +74,38 @@ def puede_ver_paciente(id_paciente):
   cur.close()
   conexion.close()
   return permitido
+
+
+# A que paciente pertenece un objetivo, un acuerdo o una sesion. Los permisos se revisan
+# con ese paciente y no con el id_paciente del formulario, que se puede cambiar a mano.
+def paciente_de_objetivo(id_objetivo):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_paciente_objetivo(%s)", (id_objetivo,))
+  id_paciente = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return id_paciente
+
+
+def paciente_de_acuerdo(id_acuerdo):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_paciente_acuerdo(%s)", (id_acuerdo,))
+  id_paciente = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return id_paciente
+
+
+def paciente_de_sesion(id_sesion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_paciente_sesion(%s)", (id_sesion,))
+  id_paciente = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return id_paciente
 
 
 # Mensajes para las restricciones UNIQUE de las tablas
@@ -136,8 +163,11 @@ def no_encontrado(e):
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+  # pagina a la que se queria entrar antes de iniciar sesion
+  siguiente = request.args.get('siguiente', '')
+
   if request.method == 'GET':
-    return render_template('login.html', Usuario='')
+    return render_template('login.html', Usuario='', Siguiente=siguiente)
 
   usuario = request.form['usuario'].strip()
   contrasena = request.form['contrasena']
@@ -148,9 +178,9 @@ def login():
   cur.execute("FETCH ALL FROM cursor_login")
   Datos = cur.fetchone()
 
-  # Datos: [0] id, [1] hash, [2] nombre, [3] rol, [4] id_terapeuta, [5] activo
+  # Datos: [0] id, [1] hash, [2] rol, [3] id_terapeuta, [4] activo
   valido = False
-  if Datos and Datos[5]:
+  if Datos and Datos[4]:
     try:
       valido = check_password_hash(Datos[1], contrasena)
     except ValueError:
@@ -161,21 +191,20 @@ def login():
     cur.close()
     conexion.close()
     flash('Usuario o contraseña incorrectos, o el usuario está desactivado.', 'error')
-    return render_template('login.html', Usuario=usuario)
+    return render_template('login.html', Usuario=usuario, Siguiente=siguiente)
 
   session.clear()
   session['id_usuario'] = Datos[0]
   session['usuario'] = usuario
-  session['nombre'] = Datos[2]
-  session['rol'] = Datos[3]
-  session['id_terapeuta'] = Datos[4]
+  session['rol'] = Datos[2]
+  session['id_terapeuta'] = Datos[3]
 
   cur.execute("CALL sp_registraacceso(%s, 'LOGIN')", (Datos[0],))
   conexion.commit()
   cur.close()
   conexion.close()
 
-  siguiente = request.args.get('siguiente', '')
+  # solo se regresa a una pagina de la misma aplicacion ('/...' pero no '//otro-sitio')
   if siguiente.startswith('/') and not siguiente.startswith('//'):
     return redirect(siguiente)
   return redirect(url_for('principal'))
@@ -196,8 +225,10 @@ def logout():
 
 
 @app.route('/contrasena', methods=['GET', 'POST'])
-@requiere()
 def contrasena():
+  acceso = revisar_acceso([])
+  if acceso:
+    return acceso
   if request.method == 'GET':
     return render_template('contrasena.html')
 
@@ -233,16 +264,30 @@ def contrasena():
 # Validaciones del lado del servidor (el navegador tambien valida con
 # static/js/validaciones.js, pero eso se puede saltar)
 # =====================================================================
-PATRON_TELEFONO = re.compile(r'^[0-9 +()\-]{7,20}$')
-PATRON_EMAIL = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+# Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
+def telefono_valido(telefono):
+  if len(telefono) < 7 or len(telefono) > 20:
+    return False
+  for caracter in telefono:
+    if caracter not in '0123456789 +()-':
+      return False
+  return True
+
+
+# Un email es algo@algo.algo, sin espacios
+def email_valido(email):
+  if ' ' in email or email.count('@') != 1:
+    return False
+  usuario, dominio = email.split('@')
+  return usuario != '' and '.' in dominio and not dominio.startswith('.') and not dominio.endswith('.')
 
 
 def validar_contacto(errores, email, telefono, tel_emergencia=None):
-  if email and not PATRON_EMAIL.match(email):
+  if email and not email_valido(email):
     errores.append('El email no tiene un formato válido.')
-  if telefono and not PATRON_TELEFONO.match(telefono):
+  if telefono and not telefono_valido(telefono):
     errores.append('El teléfono solo puede tener dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).')
-  if tel_emergencia and not PATRON_TELEFONO.match(tel_emergencia):
+  if tel_emergencia and not telefono_valido(tel_emergencia):
     errores.append('El teléfono de emergencia no tiene un formato válido.')
 
 
@@ -271,8 +316,10 @@ def mostrar_errores(errores):
 # Inicio: indicadores, proximas sesiones y pendientes
 # =====================================================================
 @app.route('/')
-@requiere()
 def principal():
+  acceso = revisar_acceso([])
+  if acceso:
+    return acceso
   # El auditor no trabaja con pacientes: su pagina de entrada son las consultas
   if session['rol'] == 'auditor':
     return redirect(url_for('consultas'))
@@ -329,8 +376,10 @@ def principal():
 
 # Lista de pacientes con busqueda por nombre o codigo y filtro por estado
 @app.route('/pacientes')
-@requiere('administrador', 'recepcion', 'terapeuta')
 def pacientes():
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   busqueda = request.args.get('q', '').strip()
   estado = request.args.get('estado', '')
 
@@ -355,14 +404,18 @@ def pacientes():
 
 # Formulario para registrar un paciente
 @app.route('/insertar')
-@requiere('administrador', 'recepcion')
 def insertar():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   return render_template('insertar.html', Datos={})
 
 
 @app.route('/registra', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def registra():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   errores = validar_paciente(request.form)
   if errores:
     mostrar_errores(errores)
@@ -390,8 +443,10 @@ def registra():
 
 # Carga un paciente en el formulario de edicion
 @app.route('/editar/<int:id_paciente>', methods=['GET'])
-@requiere('administrador', 'recepcion')
 def editar(id_paciente):
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -408,8 +463,10 @@ def editar(id_paciente):
 
 
 @app.route('/actualizar', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def actualizar():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   id_paciente = request.form['id_paciente']
 
   errores = validar_paciente(request.form)
@@ -437,15 +494,19 @@ def actualizar():
 
 # Baja logica: el paciente queda inactivo y su expediente se conserva
 @app.route('/baja_paciente/<int:id_paciente>', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def baja_paciente(id_paciente):
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   ejecutar("CALL sp_bajapaciente(%s)", (id_paciente,), 'Paciente dado de baja.')
   return redirect(url_for('pacientes'))
 
 
 @app.route('/reactivar_paciente/<int:id_paciente>', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def reactivar_paciente(id_paciente):
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   ejecutar("CALL sp_reactivapaciente(%s)", (id_paciente,), 'Paciente reactivado.')
   return redirect(url_for('pacientes'))
 
@@ -453,8 +514,10 @@ def reactivar_paciente(id_paciente):
 # Expediente: resumen, objetivos del plan vigente, acuerdos e historial de sesiones.
 # Son varios SP en la misma conexion; cada uno abre su propio cursor.
 @app.route('/expediente/<int:id_paciente>')
-@requiere('administrador', 'recepcion', 'terapeuta')
 def expediente(id_paciente):
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   if not puede_ver_paciente(id_paciente):
     flash('Ese paciente no está en tus casos activos.', 'error')
     return redirect(url_for('pacientes'))
@@ -503,41 +566,57 @@ def expediente(id_paciente):
 
 # Registra una nueva medicion de un objetivo desde el expediente
 @app.route('/avance_objetivo/<int:id_objetivo>', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def avance_objetivo(id_objetivo):
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   valor = request.form['valor_actual']
-  id_paciente = request.form['id_paciente']
 
-  if puede_ver_paciente(id_paciente):
-    ejecutar("CALL sp_actualizaobjetivo(%s, %s)", (id_objetivo, valor), 'Medición registrada.')
+  id_paciente = paciente_de_objetivo(id_objetivo)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Ese objetivo no es de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+
+  ejecutar("CALL sp_actualizaobjetivo(%s, %s)", (id_objetivo, valor), 'Medición registrada.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Agrega un acuerdo (tarea) a una sesion cerrada del paciente
 @app.route('/registra_acuerdo', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def registra_acuerdo():
-  id_paciente = request.form['id_paciente']
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_sesion = request.form['id_sesion']
   descripcion = request.form['descripcion'].strip()
   fecha_limite = request.form['fecha_limite'] or None
 
+  id_paciente = paciente_de_sesion(id_sesion)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Esa sesión no es de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+
   if not descripcion:
     flash('Escribe el acuerdo.', 'error')
-  elif puede_ver_paciente(id_paciente):
+  else:
     ejecutar("CALL sp_insertaacuerdo(%s, %s, %s)", (id_sesion, descripcion, fecha_limite), 'Acuerdo agregado.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Marca un acuerdo como cumplido o cancelado
 @app.route('/estado_acuerdo/<int:id_acuerdo>', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def estado_acuerdo(id_acuerdo):
-  id_paciente = request.form['id_paciente']
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   estado = request.form['estado']
 
-  if puede_ver_paciente(id_paciente):
-    ejecutar("CALL sp_actualizaacuerdo(%s, %s)", (id_acuerdo, estado), 'Acuerdo actualizado.')
+  id_paciente = paciente_de_acuerdo(id_acuerdo)
+  if id_paciente is None or not puede_ver_paciente(id_paciente):
+    flash('Ese acuerdo no es de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+
+  ejecutar("CALL sp_actualizaacuerdo(%s, %s)", (id_acuerdo, estado), 'Acuerdo actualizado.')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
@@ -545,8 +624,10 @@ def estado_acuerdo(id_acuerdo):
 # Terapeutas
 # =====================================================================
 @app.route('/terapeutas')
-@requiere('administrador', 'recepcion')
 def terapeutas():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -565,8 +646,10 @@ def terapeutas():
 
 # Ficha del terapeuta con sus casos activos
 @app.route('/terapeuta/<int:id_terapeuta>')
-@requiere('administrador', 'recepcion')
 def terapeuta(id_terapeuta):
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -609,14 +692,18 @@ def validar_terapeuta(formulario):
 
 # El formulario necesita la lista de areas para el <select>
 @app.route('/insertar_terapeuta')
-@requiere('administrador')
 def insertar_terapeuta():
-  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos={})
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos={}, AreaElegida=None)
 
 
 @app.route('/registra_terapeuta', methods=['POST'])
-@requiere('administrador')
 def registra_terapeuta():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   errores = validar_terapeuta(request.form)
 
   # La cuenta de acceso es opcional: si se escribe un usuario, la contraseña es obligatoria
@@ -630,7 +717,8 @@ def registra_terapeuta():
 
   if errores:
     mostrar_errores(errores)
-    return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form)
+    return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form,
+                         AreaElegida=int(request.form['id_area']))
 
   nombres = request.form['nombres'].strip()
   apellidos = request.form['apellidos'].strip()
@@ -643,12 +731,15 @@ def registra_terapeuta():
               (nombres, apellidos, cedula, mail, tel, area, usuario, hash),
               'Terapeuta registrado.'):
     return redirect(url_for('terapeutas'))
-  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form)
+  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form,
+                         AreaElegida=int(area))
 
 
 @app.route('/editar_terapeuta/<int:id_terapeuta>')
-@requiere('administrador')
 def editar_terapeuta(id_terapeuta):
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -665,8 +756,10 @@ def editar_terapeuta(id_terapeuta):
 
 
 @app.route('/actualizar_terapeuta', methods=['POST'])
-@requiere('administrador')
 def actualizar_terapeuta():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   id_terapeuta = request.form['id_terapeuta']
 
   errores = validar_terapeuta(request.form)
@@ -684,15 +777,19 @@ def actualizar_terapeuta():
 
 
 @app.route('/baja_terapeuta/<int:id_terapeuta>', methods=['POST'])
-@requiere('administrador')
 def baja_terapeuta(id_terapeuta):
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   ejecutar("CALL sp_bajaterapeuta(%s)", (id_terapeuta,), 'Terapeuta dado de baja; su usuario quedó desactivado.')
   return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
 
 @app.route('/reactivar_terapeuta/<int:id_terapeuta>', methods=['POST'])
-@requiere('administrador')
 def reactivar_terapeuta(id_terapeuta):
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   ejecutar("CALL sp_reactivaterapeuta(%s)", (id_terapeuta,), 'Terapeuta reactivado.')
   return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
@@ -701,8 +798,10 @@ def reactivar_terapeuta(id_terapeuta):
 # Casos (asignaciones terapeuta-paciente)
 # =====================================================================
 @app.route('/asignaciones')
-@requiere('administrador', 'recepcion', 'terapeuta')
 def asignaciones():
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   terapeuta = filtro_terapeuta()
   conexion = conectar()
   cur = conexion.cursor()
@@ -727,8 +826,10 @@ def asignaciones():
 
 # El formulario necesita dos listas: pacientes sin asignacion y terapeutas activos
 @app.route('/insertar_asignacion')
-@requiere('administrador', 'recepcion')
 def insertar_asignacion():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -747,8 +848,10 @@ def insertar_asignacion():
 
 
 @app.route('/registra_asignacion', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def registra_asignacion():
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   id_paciente = request.form['id_paciente']
   id_terapeuta = request.form['id_terapeuta']
   motivo = request.form['motivo'].strip() or None
@@ -759,8 +862,10 @@ def registra_asignacion():
 
 
 @app.route('/finalizar_asignacion/<int:id_asignacion>', methods=['POST'])
-@requiere('administrador', 'recepcion')
 def finalizar_asignacion(id_asignacion):
+  acceso = revisar_acceso(['administrador', 'recepcion'])
+  if acceso:
+    return acceso
   ejecutar("CALL sp_finalizaasignacion(%s)", (id_asignacion,),
            'Caso cerrado: se cerró su plan y se cancelaron sus sesiones futuras.')
   return redirect(url_for('asignaciones'))
@@ -770,8 +875,10 @@ def finalizar_asignacion(id_asignacion):
 # Planes terapeuticos y objetivos
 # =====================================================================
 @app.route('/planes')
-@requiere('administrador', 'terapeuta')
 def planes():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   terapeuta = filtro_terapeuta()
   conexion = conectar()
   cur = conexion.cursor()
@@ -790,8 +897,10 @@ def planes():
 
 
 @app.route('/insertar_plan')
-@requiere('administrador', 'terapeuta')
 def insertar_plan():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -806,8 +915,10 @@ def insertar_plan():
 
 
 @app.route('/registra_plan', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def registra_plan():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_asignacion = request.form['id_asignacion']
   objetivo_general = request.form['objetivo_general'].strip()
   enfoque = request.form['enfoque'].strip() or None
@@ -824,8 +935,10 @@ def registra_plan():
 
 
 @app.route('/insertar_objetivo')
-@requiere('administrador', 'terapeuta')
 def insertar_objetivo():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -840,8 +953,10 @@ def insertar_objetivo():
 
 
 @app.route('/registra_objetivo', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def registra_objetivo():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_plan = request.form['id_plan']
   descripcion = request.form['descripcion'].strip()
   indicador = request.form['indicador'].strip()
@@ -863,12 +978,15 @@ def registra_objetivo():
 # Agenda y sesiones
 # =====================================================================
 @app.route('/sesiones')
-@requiere('administrador', 'recepcion', 'terapeuta')
 def sesiones():
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   # El terapeuta solo ve su agenda; los demas pueden filtrar por terapeuta y por estado
   terapeuta = filtro_terapeuta()
-  if terapeuta is None and request.args.get('terapeuta'):
-    terapeuta = int(request.args.get('terapeuta'))
+  filtro = request.args.get('terapeuta', '')
+  if terapeuta is None and filtro.isdigit():
+    terapeuta = int(filtro)
   estado = request.args.get('estado') or None
 
   conexion = conectar()
@@ -907,10 +1025,12 @@ def sesiones():
   cur.close()
   conexion.close()
 
+  # al cambiar el estado de una sesion se regresa a esta misma pagina, con los mismos filtros
   return render_template('sesiones.html', DiasProximos=DiasProximos, Proximas=Proximas, Total=Total,
                          DiasPasados=DiasPasados, Pasadas=Pasadas,
                          Terapeutas=Terapeutas, Estados=Estados,
-                         FiltroTerapeuta=terapeuta, FiltroEstado=estado)
+                         FiltroTerapeuta=terapeuta, FiltroEstado=estado,
+                         Regreso=request.full_path)
 
 
 def obtener_modalidades():
@@ -925,8 +1045,10 @@ def obtener_modalidades():
 
 
 @app.route('/insertar_sesion')
-@requiere('administrador', 'recepcion', 'terapeuta')
 def insertar_sesion():
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -941,8 +1063,10 @@ def insertar_sesion():
 
 
 @app.route('/registra_sesion', methods=['POST'])
-@requiere('administrador', 'recepcion', 'terapeuta')
 def registra_sesion():
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   id_asignacion = request.form['id_asignacion']
   fecha_hora = request.form['fecha_hora']
   duracion = request.form['duracion_min']
@@ -980,11 +1104,14 @@ def sesion_permitida(Sesion):
 
 
 @app.route('/estado_sesion/<int:id_sesion>', methods=['POST'])
-@requiere('administrador', 'recepcion', 'terapeuta')
 def estado_sesion(id_sesion):
+  acceso = revisar_acceso(['administrador', 'recepcion', 'terapeuta'])
+  if acceso:
+    return acceso
   estado = request.form['estado']
+  # solo se regresa a una pagina de la misma aplicacion ('/...' pero no '//otro-sitio')
   regreso = request.form.get('regreso', url_for('sesiones'))
-  if not regreso.startswith('/'):
+  if not regreso.startswith('/') or regreso.startswith('//'):
     regreso = url_for('sesiones')
 
   Sesion = obtener_sesion(id_sesion)
@@ -1005,17 +1132,22 @@ def estado_sesion(id_sesion):
 
 # Coleccion notas_sesion: un documento por nota, con texto libre de longitud variable.
 # Si MongoDB no esta disponible se regresa None y la pagina lo indica.
+# Cada nota se regresa como (texto, autor, fecha en texto), igual que una fila de PostgreSQL.
 def leer_notas(id_sesion):
   try:
-    notas = mongo[MONGO_DB]['notas_sesion'].find({'id_sesion': id_sesion}).sort('fecha', -1)
-    return list(notas)
+    Notas = []
+    for nota in mongo[MONGO_DB]['notas_sesion'].find({'id_sesion': id_sesion}).sort('fecha', -1):
+      Notas.append((nota['texto'], nota['autor'], nota['fecha'].strftime('%d/%m/%Y %H:%M')))
+    return Notas
   except PyMongoError:
     return None
 
 
 @app.route('/sesion/<int:id_sesion>')
-@requiere('administrador', 'terapeuta')
 def sesion(id_sesion):
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None:
     return no_encontrado(None)
@@ -1030,9 +1162,10 @@ def sesion(id_sesion):
   cur.execute("FETCH ALL FROM cursor_actividades")
   Actividades = cur.fetchall()
 
-  cur.execute("CALL sp_tiposactividad(NULL)")
-  cur.execute("FETCH ALL FROM cursor_tipos")
-  Tipos = cur.fetchall()
+  # objetivos del plan del paciente, para ligarles una actividad
+  cur.execute("CALL sp_objetivossesion(%s, NULL)", (id_sesion,))
+  cur.execute("FETCH ALL FROM cursor_objetivossesion")
+  Objetivos = cur.fetchall()
 
   cur.execute("CALL sp_historialsesion(%s, NULL)", (id_sesion,))
   cur.execute("FETCH ALL FROM cursor_historial")
@@ -1045,14 +1178,16 @@ def sesion(id_sesion):
   cur.close()
   conexion.close()
 
-  return render_template('sesion.html', Sesion=Sesion, Actividades=Actividades, Tipos=Tipos,
+  return render_template('sesion.html', Sesion=Sesion, Actividades=Actividades, Objetivos=Objetivos,
                          Historial=Historial, Estados=Estados, Modalidades=obtener_modalidades(),
                          Notas=leer_notas(id_sesion))
 
 
 @app.route('/actualizar_sesion', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def actualizar_sesion():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_sesion = int(request.form['id_sesion'])
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None or not sesion_permitida(Sesion):
@@ -1069,24 +1204,32 @@ def actualizar_sesion():
 
 
 @app.route('/registra_actividad', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def registra_actividad():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_sesion = int(request.form['id_sesion'])
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None or not sesion_permitida(Sesion):
     flash('No puedes modificar esa sesión.', 'error')
     return redirect(url_for('sesiones'))
 
-  ejecutar("CALL sp_insertaactividad(%s, %s, %s, %s)",
-           (id_sesion, request.form['id_tipo_actividad'],
-            request.form['descripcion'].strip() or None, request.form['duracion_min'] or None),
-           'Actividad registrada.')
+  descripcion = request.form['descripcion'].strip()
+  id_objetivo = request.form['id_objetivo'] or None
+
+  if not descripcion:
+    flash('Describe la actividad.', 'error')
+  else:
+    ejecutar("CALL sp_insertaactividad(%s, %s, %s)", (id_sesion, id_objetivo, descripcion),
+             'Actividad registrada.')
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
 @app.route('/registra_nota', methods=['POST'])
-@requiere('administrador', 'terapeuta')
 def registra_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
   id_sesion = int(request.form['id_sesion'])
   texto = request.form['texto'].strip()
   Sesion = obtener_sesion(id_sesion)
@@ -1100,7 +1243,7 @@ def registra_nota():
   nota = {
     'id_sesion': id_sesion,
     'id_paciente': Sesion[13],
-    'autor': session['nombre'],
+    'autor': session['usuario'],
     'texto': texto,
     'fecha': datetime.now()
   }
@@ -1116,8 +1259,10 @@ def registra_nota():
 # Administracion: usuarios, bitacora y consultas
 # =====================================================================
 @app.route('/usuarios')
-@requiere('administrador')
 def usuarios():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -1125,15 +1270,20 @@ def usuarios():
   cur.execute("FETCH ALL FROM cursor_usuarios")
   Usuarios = cur.fetchall()
 
+  cur.execute("CALL sp_cuentausuarios(NULL)")
+  Total = cur.fetchone()
+
   cur.close()
   conexion.close()
 
-  return render_template('usuarios.html', Usuarios=Usuarios)
+  return render_template('usuarios.html', Usuarios=Usuarios, Total=Total)
 
 
 @app.route('/estado_usuario/<int:id_usuario>', methods=['POST'])
-@requiere('administrador')
 def estado_usuario(id_usuario):
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   activo = request.form['activo'] == 'true'
   if id_usuario == session['id_usuario'] and not activo:
     flash('No puedes desactivar tu propio usuario.', 'error')
@@ -1143,8 +1293,10 @@ def estado_usuario(id_usuario):
 
 
 @app.route('/restablecer_contrasena', methods=['POST'])
-@requiere('administrador')
 def restablecer_contrasena():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
   usuario = request.form['usuario']
   nueva = request.form['nueva']
   if len(nueva) < 8:
@@ -1156,8 +1308,10 @@ def restablecer_contrasena():
 
 
 @app.route('/bitacora')
-@requiere('administrador', 'auditor')
 def bitacora():
+  acceso = revisar_acceso(['administrador', 'auditor'])
+  if acceso:
+    return acceso
   tabla = request.args.get('tabla') or None
 
   conexion = conectar()
@@ -1182,31 +1336,33 @@ CONSULTAS = [
   ('v_carga_terapeutas', 'RIGHT JOIN', 'Carga de cada terapeuta',
    'La tabla de la derecha (terapeutas) se conserva completa: los que no tienen casos salen con 0.'),
   ('v_sin_pareja', 'FULL OUTER JOIN', 'Pacientes sin terapeuta y terapeutas sin pacientes',
-   'Conserva las filas sin pareja de los dos lados y se queda solo con ellas.'),
-  ('v_sesiones_mes_terapeuta', 'CROSS JOIN', 'Sesiones por terapeuta en los últimos 3 meses',
-   'Combina cada terapeuta con cada mes para que los meses sin sesiones aparezcan con 0.'),
+   'Conserva las filas sin pareja de los dos lados (paciente sin caso o terapeuta sin pacientes) y se queda solo con ellas.'),
+  ('v_sesiones_mes_terapeuta', 'CROSS JOIN', 'Sesiones por terapeuta en cada mes del año',
+   'Combina cada terapeuta con cada mes (tabla meses) para que los meses sin sesiones aparezcan con 0.'),
   ('v_intervalo_sesiones', 'SELF JOIN', 'Días entre sesiones consecutivas',
    'Une la tabla sesiones consigo misma: la sesión n con la n + 1 del mismo caso.'),
   ('v_resumen_areas', 'Agregaciones', 'Resumen por área',
    'COUNT, SUM, AVG, MIN y MAX agrupados por área con GROUP BY.'),
   ('v_pacientes_sobre_promedio', 'Subconsulta', 'Pacientes por encima del promedio de sesiones',
    'El HAVING compara contra el promedio que calcula una subconsulta.'),
-  ('v_terapeutas_sin_sesiones_mes', 'Subconsulta NOT EXISTS', 'Terapeutas sin sesiones este mes',
-   'Terapeutas activos para los que no existe ninguna sesión cerrada en el mes actual.'),
+  ('v_terapeutas_sin_sesiones_mes', 'Subconsulta NOT IN', 'Terapeutas sin sesiones este mes',
+   'La subconsulta lista a los terapeutas con sesiones cerradas este mes; salen los activos que no están en esa lista.'),
   ('v_adherencia_terapeuta', 'CTE (WITH)', 'Adherencia por terapeuta',
-   'Dos consultas con nombre (pasadas y conteo) que se usan como tablas en la consulta final.'),
+   'Dos consultas con nombre (programadas y asistidas) que se usan como tablas en la consulta final.'),
   ('v_ranking_terapeutas', 'ROW_NUMBER, RANK, DENSE_RANK, SUM OVER', 'Ranking de terapeutas (90 días)',
    'Fíjate en los empates: RANK salta posiciones y DENSE_RANK no.'),
-  ('v_evolucion_objetivos', 'LAG, LEAD, AVG OVER, SUM OVER', 'Evolución de cada objetivo',
-   'Cada medición junto a la anterior y la siguiente del mismo objetivo, con promedio y suma acumulados.'),
+  ('v_evolucion_objetivos', 'LAG, LEAD, AVG OVER', 'Evolución de cada objetivo',
+   'Cada medición junto a la anterior y la siguiente del mismo objetivo, con el promedio acumulado.'),
   ('v_ultima_sesion_paciente', 'Vista', 'Última sesión de cada paciente',
    'Paciente con la fecha de su última sesión cerrada y los días que han pasado.'),
 ]
 
 
 @app.route('/consultas')
-@requiere('administrador', 'auditor')
 def consultas():
+  acceso = revisar_acceso(['administrador', 'auditor'])
+  if acceso:
+    return acceso
   vista = request.args.get('v', CONSULTAS[0][0])
 
   # El nombre de la vista se pega en el SQL, asi que solo se aceptan las de la lista
@@ -1221,8 +1377,12 @@ def consultas():
   cur = conexion.cursor()
 
   cur.execute("SELECT * FROM " + vista)
-  Columnas = [columna.name for columna in cur.description]
   Filas = cur.fetchall()
+
+  # Nombres de las columnas de la vista, para el encabezado de la tabla
+  Columnas = []
+  for columna in cur.description:
+    Columnas.append(columna.name)
 
   # El SQL de la vista, tal como lo guarda PostgreSQL
   cur.execute("SELECT pg_get_viewdef(%s::regclass, true)", (vista,))
@@ -1232,4 +1392,4 @@ def consultas():
   conexion.close()
 
   return render_template('consultas.html', Consultas=CONSULTAS, Consulta=Consulta,
-                         Columnas=Columnas, Filas=Filas, Sql=Sql)
+                         Columnas=Columnas, Filas=Filas, Total=len(Filas), Sql=Sql)

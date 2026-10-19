@@ -8,12 +8,51 @@
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones" class="activo">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 {# Sesion: [0] id, [1] numero, [2] fecha texto, [3] fecha para el input, [4] duracion, [5] modalidad,
    [6] modalidad texto, [7] motivo, [8] observaciones, [9] proxima accion, [10] estado, [11] estado texto,
-   [12] permite cambios, [13] id paciente, [14] paciente, [15] codigo, [16] terapeuta, [17] id terapeuta #}
+   [12] se puede modificar (no esta cerrada), [13] id paciente, [14] paciente, [15] codigo, [16] terapeuta,
+   [17] id terapeuta #}
 <div class="encabezado">
   <div>
     <p class="migas"><a href="/sesiones">Agenda</a> / <a href="/expediente/{{ Sesion[13] }}">{{ Sesion[14] }}</a></p>
@@ -94,37 +133,34 @@
   <p class="vacio">No hay actividades registradas.</p>
   {% else %}
   <table class="lista">
+    {# actividad: [0] id, [1] descripcion, [2] objetivo trabajado #}
     {% for actividad in Actividades %}
     <tr>
-      <td>{{ actividad[1] }}<br><span class="nota">{{ actividad[2] or '' }}</span></td>
-      <td class="sin-salto">{% if actividad[3] %}{{ actividad[3] }} min{% endif %}</td>
+      <td>{{ actividad[1] }}{% if actividad[2] %}<br><span class="nota">Objetivo: {{ actividad[2] }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
   {% endif %}
-  {% if Sesion[10] not in ['cancelada', 'no_asistio'] %}
+  {% if Sesion[10] != 'cancelada' and Sesion[10] != 'no_asistio' %}
   <details class="grupo">
     <summary>Agregar actividad</summary>
     <form action="/registra_actividad" method="POST">
     <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
     <table class="tabla-form">
       <tr>
-        <td><label for="id_tipo_actividad">Tipo</label></td>
+        <td><label for="descripcion">Actividad</label></td>
+        <td><input type="text" id="descripcion" name="descripcion" maxlength="300" required></td>
+      </tr>
+      <tr>
+        <td><label for="id_objetivo">Objetivo trabajado</label></td>
         <td>
-          <select id="id_tipo_actividad" name="id_tipo_actividad" required>
-            {% for tipo in Tipos %}
-            <option value="{{ tipo[0] }}">{{ tipo[1] }}</option>
+          <select id="id_objetivo" name="id_objetivo">
+            <option value="">Ninguno</option>
+            {% for objetivo in Objetivos %}
+            <option value="{{ objetivo[0] }}">{{ objetivo[1] }}</option>
             {% endfor %}
           </select>
         </td>
-      </tr>
-      <tr>
-        <td><label for="descripcion">Descripción</label></td>
-        <td><input type="text" id="descripcion" name="descripcion" maxlength="300"></td>
-      </tr>
-      <tr>
-        <td><label for="duracion_actividad">Minutos</label></td>
-        <td><input type="number" id="duracion_actividad" name="duracion_min" min="1" max="180" class="corto"></td>
       </tr>
       <tr>
         <td></td>
@@ -146,10 +182,11 @@
   {% if not Notas %}
   <p class="vacio">Todavía no hay notas.</p>
   {% endif %}
+  {# nota: [0] texto, [1] autor, [2] fecha #}
   {% for nota in Notas %}
   <div class="nota-sesion">
-    <p>{{ nota.texto }}</p>
-    <span class="nota">{{ nota.autor }} · {{ nota.fecha.strftime('%d/%m/%Y %H:%M') }}</span>
+    <p>{{ nota[0] }}</p>
+    <span class="nota">{{ nota[1] }} · {{ nota[2] }}</span>
   </div>
   {% endfor %}
   <form action="/registra_nota" method="POST">
@@ -178,7 +215,13 @@
 </section>
 </div>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

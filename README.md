@@ -12,13 +12,13 @@ ProyectoFinal/
 ├── alma.env.ejemplo           variables de entorno (copiar como alma.env)
 ├── sql/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
-│   ├── 02_tablas.sql          21 tablas e índices
+│   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
 │   ├── 03_datos.sql           datos ficticios (generados)
-│   ├── 04_procedimientos.sql  4 funciones, 6 vistas de pendientes y 68 stored procedures
+│   ├── 04_procedimientos.sql  7 funciones, 6 vistas de pendientes y 69 stored procedures
 │   ├── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
 │   ├── 06_triggers.sql        7 triggers: bitácora, bloqueo de sesión cerrada, historial
 │   └── generar_datos.py       vuelve a generar 03_datos.sql
-├── templates/                 26 plantillas (navbar.html, mensajes.html y footer.html se incluyen)
+├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
 └── static/
     ├── css/estilo.css
     └── js/validaciones.js
@@ -103,7 +103,7 @@ Los datos de prueba no traen contraseñas: nadie entra hasta correr `fijar_contr
 
 ## Pasar de la versión anterior
 
-Las tablas cambiaron (21 en lugar de 13), así que hay que recrear la base:
+Las tablas cambiaron (26 en lugar de 13), así que hay que recrear la base:
 
 ```bash
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"

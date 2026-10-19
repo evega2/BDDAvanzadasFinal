@@ -1,81 +1,176 @@
 
 -- =====================================================================
--- Bitacora: una sola funcion para varias tablas.
--- TG_ARGV[0] = columna con el id, TG_ARGV[1] = columna que describe el registro,
--- TG_ARGV[2] = texto opcional que va antes de esa columna.
--- El usuario lo pone Flask en cada conexion con set_config('app.id_usuario', ...).
+-- Bitacora: un trigger por tabla guarda quien hizo cada alta, cambio o borrado.
+-- El usuario lo pone Flask en cada conexion con set_config('app.id_usuario', ...)
+-- y el trigger lo lee con current_setting. Si no hay usuario (por ejemplo, un
+-- cambio hecho directo en psql) se guarda NULL.
 -- =====================================================================
-CREATE OR REPLACE FUNCTION fn_bitacora()
-RETURNS TRIGGER
+CREATE OR REPLACE FUNCTION fn_usuario_actual()
+RETURNS BIGINT
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_usuario  BIGINT;
-    v_fila     JSONB;
-    v_anterior JSONB;
-    v_detalle  VARCHAR(300);
+    v_texto TEXT;
 BEGIN
-    v_usuario := NULLIF(current_setting('app.id_usuario', true), '')::BIGINT;
+    v_texto := current_setting('app.id_usuario', true);
 
-    IF TG_OP = 'DELETE' THEN
-        v_fila := to_jsonb(OLD);
-    ELSE
-        v_fila := to_jsonb(NEW);
+    IF v_texto IS NULL OR v_texto = '' THEN
+        RETURN NULL;
     END IF;
 
-    v_detalle := COALESCE(TG_ARGV[2], '') || COALESCE(left(v_fila ->> TG_ARGV[1], 200), '');
+    RETURN v_texto::BIGINT;
+END;
+$$;
 
-    IF TG_OP = 'UPDATE' THEN
-        v_anterior := to_jsonb(OLD);
-        IF v_anterior ->> 'estado' IS DISTINCT FROM v_fila ->> 'estado' THEN
-            v_detalle := v_detalle || ' | estado: ' || (v_anterior ->> 'estado') || ' -> ' || (v_fila ->> 'estado');
+CREATE OR REPLACE FUNCTION fn_bitacora_pacientes()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'pacientes', 'INSERT', NEW.id_paciente, NEW.codigo_paciente);
+    ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.estado <> NEW.estado THEN
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'pacientes', 'UPDATE', NEW.id_paciente,
+                    NEW.codigo_paciente || ' | estado: ' || OLD.estado || ' -> ' || NEW.estado);
         ELSE
-            v_detalle := v_detalle || ' | datos actualizados';
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'pacientes', 'UPDATE', NEW.id_paciente,
+                    NEW.codigo_paciente || ' | datos actualizados');
         END IF;
+    ELSE
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'pacientes', 'DELETE', OLD.id_paciente, OLD.codigo_paciente);
     END IF;
-
-    INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
-    VALUES (v_usuario, TG_TABLE_NAME, TG_OP, (v_fila ->> TG_ARGV[0])::BIGINT, v_detalle);
-
     RETURN NULL;
 END;
 $$;
 
 CREATE TRIGGER trg_bitacora_pacientes
 AFTER INSERT OR UPDATE OR DELETE ON pacientes
-FOR EACH ROW EXECUTE FUNCTION fn_bitacora('id_paciente', 'codigo_paciente');
+FOR EACH ROW EXECUTE FUNCTION fn_bitacora_pacientes();
+
+CREATE OR REPLACE FUNCTION fn_bitacora_terapeutas()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'terapeutas', 'INSERT', NEW.id_terapeuta, NEW.apellidos);
+    ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.estado <> NEW.estado THEN
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'terapeutas', 'UPDATE', NEW.id_terapeuta,
+                    NEW.apellidos || ' | estado: ' || OLD.estado || ' -> ' || NEW.estado);
+        ELSE
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'terapeutas', 'UPDATE', NEW.id_terapeuta,
+                    NEW.apellidos || ' | datos actualizados');
+        END IF;
+    ELSE
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'terapeutas', 'DELETE', OLD.id_terapeuta, OLD.apellidos);
+    END IF;
+    RETURN NULL;
+END;
+$$;
 
 CREATE TRIGGER trg_bitacora_terapeutas
 AFTER INSERT OR UPDATE OR DELETE ON terapeutas
-FOR EACH ROW EXECUTE FUNCTION fn_bitacora('id_terapeuta', 'apellidos');
+FOR EACH ROW EXECUTE FUNCTION fn_bitacora_terapeutas();
+
+CREATE OR REPLACE FUNCTION fn_bitacora_asignaciones()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'asignaciones', 'INSERT', NEW.id_asignacion, NEW.motivo);
+    ELSIF TG_OP = 'UPDATE' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'asignaciones', 'UPDATE', NEW.id_asignacion,
+                'estado: ' || OLD.estado || ' -> ' || NEW.estado);
+    ELSE
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'asignaciones', 'DELETE', OLD.id_asignacion, OLD.motivo);
+    END IF;
+    RETURN NULL;
+END;
+$$;
 
 CREATE TRIGGER trg_bitacora_asignaciones
 AFTER INSERT OR UPDATE OR DELETE ON asignaciones
-FOR EACH ROW EXECUTE FUNCTION fn_bitacora('id_asignacion', 'motivo');
+FOR EACH ROW EXECUTE FUNCTION fn_bitacora_asignaciones();
+
+CREATE OR REPLACE FUNCTION fn_bitacora_planes()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'planes_terapeuticos', 'INSERT', NEW.id_plan, 'Plan ' || NEW.enfoque);
+    ELSIF TG_OP = 'UPDATE' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'planes_terapeuticos', 'UPDATE', NEW.id_plan,
+                'estado: ' || OLD.estado || ' -> ' || NEW.estado);
+    ELSE
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'planes_terapeuticos', 'DELETE', OLD.id_plan, 'Plan ' || OLD.enfoque);
+    END IF;
+    RETURN NULL;
+END;
+$$;
 
 CREATE TRIGGER trg_bitacora_planes
 AFTER INSERT OR UPDATE OR DELETE ON planes_terapeuticos
-FOR EACH ROW EXECUTE FUNCTION fn_bitacora('id_plan', 'enfoque', 'Plan ');
+FOR EACH ROW EXECUTE FUNCTION fn_bitacora_planes();
+
+CREATE OR REPLACE FUNCTION fn_bitacora_sesiones()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'sesiones', 'INSERT', NEW.id_sesion, 'Sesión ' || NEW.numero_sesion);
+    ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.estado <> NEW.estado THEN
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'sesiones', 'UPDATE', NEW.id_sesion,
+                    'Sesión ' || NEW.numero_sesion || ' | estado: ' || OLD.estado || ' -> ' || NEW.estado);
+        ELSE
+            INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+            VALUES (fn_usuario_actual(), 'sesiones', 'UPDATE', NEW.id_sesion,
+                    'Sesión ' || NEW.numero_sesion || ' | datos actualizados');
+        END IF;
+    ELSE
+        INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+        VALUES (fn_usuario_actual(), 'sesiones', 'DELETE', OLD.id_sesion, 'Sesión ' || OLD.numero_sesion);
+    END IF;
+    RETURN NULL;
+END;
+$$;
 
 CREATE TRIGGER trg_bitacora_sesiones
 AFTER INSERT OR UPDATE OR DELETE ON sesiones
-FOR EACH ROW EXECUTE FUNCTION fn_bitacora('id_sesion', 'numero_sesion', 'Sesión ');
+FOR EACH ROW EXECUTE FUNCTION fn_bitacora_sesiones();
 
 
 -- =====================================================================
--- Una sesion en un estado que no permite cambios (cerrada) ya no se
--- modifica ni se borra, aunque alguien lo intente directo en psql.
+-- Una sesion cerrada ya no se modifica ni se borra, aunque alguien lo
+-- intente directo en psql.
 -- =====================================================================
 CREATE OR REPLACE FUNCTION fn_bloquea_sesion_cerrada()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
-DECLARE
-    v_permite BOOLEAN;
 BEGIN
-    SELECT permite_cambios INTO v_permite FROM estados_sesion WHERE codigo = OLD.estado;
-
-    IF NOT v_permite THEN
+    IF OLD.estado = 'cerrada' THEN
         RAISE EXCEPTION 'La sesión % está cerrada y no se puede modificar', OLD.id_sesion;
     END IF;
 
@@ -99,15 +194,14 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    INSERT INTO historial_estados_sesion (id_sesion, estado_anterior, estado_nuevo, id_usuario)
-    VALUES (NEW.id_sesion, OLD.estado, NEW.estado,
-            NULLIF(current_setting('app.id_usuario', true), '')::BIGINT);
+    IF OLD.estado <> NEW.estado THEN
+        INSERT INTO historial_estados_sesion (id_sesion, estado_anterior, estado_nuevo, id_usuario)
+        VALUES (NEW.id_sesion, OLD.estado, NEW.estado, fn_usuario_actual());
+    END IF;
     RETURN NULL;
 END;
 $$;
 
 CREATE TRIGGER trg_historial_estado
-AFTER UPDATE OF estado ON sesiones
-FOR EACH ROW
-WHEN (OLD.estado IS DISTINCT FROM NEW.estado)
-EXECUTE FUNCTION fn_historial_estado_sesion();
+AFTER UPDATE ON sesiones
+FOR EACH ROW EXECUTE FUNCTION fn_historial_estado_sesion();

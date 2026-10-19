@@ -8,13 +8,51 @@
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones" class="activo">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Agenda</h1>
-    <p class="subtitulo">{{ Total[0] }} sesiones de hoy en adelante{% if session.rol == 'terapeuta' %} · Solo tu agenda{% endif %}</p>
+    <p class="subtitulo">{{ Total[0] }} sesiones de hoy en adelante{% if session['rol'] == 'terapeuta' %} · Solo tu agenda{% endif %}</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_sesion">+ Programar sesión</a>
@@ -22,7 +60,7 @@
 </div>
 
 <form action="/sesiones" method="GET" class="filtros">
-  {% if session.rol != 'terapeuta' %}
+  {% if session['rol'] != 'terapeuta' %}
   <select name="terapeuta">
     <option value="">Todos los terapeutas</option>
     {% for terapeuta in Terapeutas %}
@@ -37,37 +75,8 @@
     {% endfor %}
   </select>
   <button type="submit" class="secundario">Filtrar</button>
-  {% if FiltroEstado or (FiltroTerapeuta and session.rol != 'terapeuta') %}<a href="/sesiones">Limpiar</a>{% endif %}
+  {% if FiltroEstado or (FiltroTerapeuta and session['rol'] != 'terapeuta') %}<a href="/sesiones">Limpiar</a>{% endif %}
 </form>
-
-{# Formulario de cambio de estado: se usa en las dos agendas.
-   'empezo' indica si la sesion ya empezo (o empieza en menos de 30 minutos). #}
-{% macro cambio_estado(sesion, empezo) %}
-  {% if sesion[7] != 'cerrada' %}
-  <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
-    <input type="hidden" name="regreso" value="{{ request.full_path }}">
-    <select name="estado">
-      {% if not empezo %}
-      <option value="programada" {% if sesion[7] == 'programada' %}selected{% endif %}>Programada</option>
-      <option value="confirmada" {% if sesion[7] == 'confirmada' %}selected{% endif %}>Confirmada</option>
-      {% endif %}
-      {% if empezo %}
-      {% if session.rol != 'recepcion' %}
-      <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
-      <option value="cerrada" {% if sesion[7] != 'en_curso' %}selected{% endif %}>Cerrada</option>
-      {% endif %}
-      <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
-      {% endif %}
-      <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
-    </select>
-    <button type="submit" class="chico">Guardar</button>
-  </form>
-  {% endif %}
-{% endmacro %}
-
-{% macro enlace_sesion(sesion) %}
-  {% if session.rol != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[5] }}</a>{% else %}Sesión {{ sesion[5] }}{% endif %}
-{% endmacro %}
 
 <h2>Próximas</h2>
 {% if Total[0] == 0 %}
@@ -84,10 +93,32 @@
     <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
-    <td>{{ enlace_sesion(sesion) }}</td>
+    <td>{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[5] }}</a>{% else %}Sesión {{ sesion[5] }}{% endif %}</td>
     <td>{{ sesion[6] }}</td>
     <td><span class="insignia {{ sesion[7] }}">{{ sesion[10] }}</span></td>
-    <td>{{ cambio_estado(sesion, sesion[11]) }}</td>
+    <td>
+      {# sesion[11]: la sesion ya empezo (o empieza en menos de 30 minutos) #}
+      {% if sesion[7] != 'cerrada' %}
+      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
+        <input type="hidden" name="regreso" value="{{ Regreso }}">
+        <select name="estado">
+          {% if not sesion[11] %}
+          <option value="programada" {% if sesion[7] == 'programada' %}selected{% endif %}>Programada</option>
+          <option value="confirmada" {% if sesion[7] == 'confirmada' %}selected{% endif %}>Confirmada</option>
+          {% endif %}
+          {% if sesion[11] %}
+          {% if session['rol'] != 'recepcion' %}
+          <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
+          <option value="cerrada" {% if sesion[7] != 'en_curso' %}selected{% endif %}>Cerrada</option>
+          {% endif %}
+          <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
+          {% endif %}
+          <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
+        </select>
+        <button type="submit" class="chico">Guardar</button>
+      </form>
+      {% endif %}
+    </td>
   </tr>
   {% endif %}
   {% endfor %}
@@ -110,7 +141,7 @@
     <td class="hora">{{ sesion[1] }}</td>
     <td><a href="/expediente/{{ sesion[8] }}" title="{{ sesion[2] }}">{{ sesion[3] }}</a></td>
     <td>{{ sesion[4] }}</td>
-    <td>{{ enlace_sesion(sesion) }}</td>
+    <td>{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[5] }}</a>{% else %}Sesión {{ sesion[5] }}{% endif %}</td>
     <td>{{ sesion[6] }}</td>
     <td>
       {% if sesion[11] %}
@@ -119,7 +150,23 @@
       <span class="insignia {{ sesion[7] }}">{{ sesion[10] }}</span>
       {% endif %}
     </td>
-    <td>{{ cambio_estado(sesion, true) }}</td>
+    <td>
+      {# una sesion pasada ya empezo: solo puede cerrarse, marcarse como no asistida o cancelarse #}
+      {% if sesion[7] != 'cerrada' %}
+      <form action="/estado_sesion/{{ sesion[0] }}" method="POST" class="en-linea" data-estado-sesion>
+        <input type="hidden" name="regreso" value="{{ Regreso }}">
+        <select name="estado">
+          {% if session['rol'] != 'recepcion' %}
+          <option value="en_curso" {% if sesion[7] == 'en_curso' %}selected{% endif %}>En curso</option>
+          <option value="cerrada" {% if sesion[7] != 'en_curso' %}selected{% endif %}>Cerrada</option>
+          {% endif %}
+          <option value="no_asistio" {% if sesion[7] == 'no_asistio' %}selected{% endif %}>No asistió</option>
+          <option value="cancelada" {% if sesion[7] == 'cancelada' %}selected{% endif %}>Cancelada</option>
+        </select>
+        <button type="submit" class="chico">Guardar</button>
+      </form>
+      {% endif %}
+    </td>
   </tr>
   {% endif %}
   {% endfor %}
@@ -127,7 +174,13 @@
 </div>
 {% endfor %}
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

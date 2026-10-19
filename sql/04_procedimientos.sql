@@ -82,6 +82,58 @@ BEGIN
 END;
 $$;
 
+-- A que paciente pertenece un objetivo, un acuerdo o una sesion. Flask las usa para
+-- revisar los permisos con el paciente real y no con el id que llega en el formulario.
+CREATE OR REPLACE FUNCTION fn_paciente_objetivo(p_id_objetivo BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_paciente BIGINT;
+BEGIN
+    SELECT a.id_paciente INTO v_paciente
+      FROM objetivos o
+      JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+     WHERE o.id_objetivo = p_id_objetivo;
+
+    RETURN v_paciente;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_paciente_acuerdo(p_id_acuerdo BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_paciente BIGINT;
+BEGIN
+    SELECT a.id_paciente INTO v_paciente
+      FROM acuerdos ac
+      JOIN sesiones s     ON s.id_sesion = ac.id_sesion
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE ac.id_acuerdo = p_id_acuerdo;
+
+    RETURN v_paciente;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_paciente_sesion(p_id_sesion BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_paciente BIGINT;
+BEGIN
+    SELECT a.id_paciente INTO v_paciente
+      FROM sesiones s
+      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE s.id_sesion = p_id_sesion;
+
+    RETURN v_paciente;
+END;
+$$;
+
 -- Dos sesiones del mismo terapeuta se traslapan si una empieza antes de que termine la otra
 CREATE OR REPLACE FUNCTION fn_hay_traslape(
     p_id_asignacion BIGINT,
@@ -127,12 +179,12 @@ BEGIN
     p_login := 'cursor_login';
 
     OPEN p_login FOR
-      SELECT u.id_usuario, u.password_hash,
-             u.nombre_completo, r.nombre,
-             u.id_terapeuta, u.activo
+      SELECT u.id_usuario, u.contrasena_hash,
+             r.nombre, u.id_terapeuta,
+             u.activo
       FROM usuarios u
       INNER JOIN roles r ON r.id_rol = u.id_rol
-      WHERE u.nombre_usuario = p_usuario;
+      WHERE u.usuario = p_usuario;
 END;
 $$;
 
@@ -142,14 +194,18 @@ CREATE PROCEDURE sp_registraacceso(
 )
 LANGUAGE plpgsql
 AS $$
+DECLARE
+    v_detalle VARCHAR(50);
 BEGIN
     IF p_operacion = 'LOGIN' THEN
         UPDATE usuarios SET ultimo_acceso = CURRENT_TIMESTAMP WHERE id_usuario = p_id_usuario;
+        v_detalle := 'Inicio de sesión';
+    ELSE
+        v_detalle := 'Cierre de sesión';
     END IF;
 
     INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
-    VALUES (p_id_usuario, 'usuarios', p_operacion, p_id_usuario,
-            CASE WHEN p_operacion = 'LOGIN' THEN 'Inicio de sesión' ELSE 'Cierre de sesión' END);
+    VALUES (p_id_usuario, 'usuarios', p_operacion, p_id_usuario, v_detalle);
 END;
 $$;
 
@@ -162,13 +218,13 @@ AS $$
 DECLARE
     v_existe BIGINT;
 BEGIN
-    SELECT COUNT(*) INTO v_existe FROM usuarios WHERE nombre_usuario = p_usuario;
+    SELECT COUNT(*) INTO v_existe FROM usuarios WHERE usuario = p_usuario;
 
     IF v_existe = 0 THEN
         RAISE EXCEPTION 'No existe el usuario %', p_usuario;
     END IF;
 
-    UPDATE usuarios SET password_hash = p_hash WHERE nombre_usuario = p_usuario;
+    UPDATE usuarios SET contrasena_hash = p_hash WHERE usuario = p_usuario;
 END;
 $$;
 
@@ -181,15 +237,24 @@ BEGIN
     p_usuarios := 'cursor_usuarios';
 
     OPEN p_usuarios FOR
-      SELECT u.id_usuario, u.nombre_usuario,
-             u.nombre_completo, r.nombre,
-             t.nombres || ' ' || t.apellidos,
+      SELECT u.id_usuario, u.usuario,
+             r.nombre, t.nombres || ' ' || t.apellidos,
              u.activo, to_char(u.ultimo_acceso, 'DD/MM/YYYY HH24:MI'),
-             u.password_hash <> '!'
+             u.contrasena_hash <> '!'
       FROM usuarios u
       INNER JOIN roles r     ON r.id_rol = u.id_rol
       LEFT JOIN terapeutas t ON t.id_terapeuta = u.id_terapeuta
-      ORDER BY r.id_rol, u.nombre_usuario;
+      ORDER BY r.id_rol, u.usuario;
+END;
+$$;
+
+CREATE PROCEDURE sp_cuentausuarios(
+   OUT p_total BIGINT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_total FROM usuarios;
 END;
 $$;
 
@@ -226,8 +291,9 @@ BEGIN
 
     OPEN p_bitacora FOR
       SELECT b.id_bitacora, to_char(b.fecha, 'DD/MM/YYYY HH24:MI:SS'),
-             u.nombre_usuario, b.tabla,
-             b.operacion, b.id_registro, b.detalle
+             u.usuario, b.tabla,
+             b.operacion, b.id_registro, b.detalle,
+             lower(b.operacion)
       FROM bitacora b
       LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
       WHERE p_tabla IS NULL OR b.tabla = p_tabla
@@ -267,8 +333,8 @@ BEGIN
       LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN asignaciones x ON x.id_paciente = p.id_paciente
-      LEFT JOIN etiquetas g    ON g.valor = p.genero
-      INNER JOIN etiquetas e   ON e.valor = p.estado
+      LEFT JOIN generos g      ON g.valor = p.genero
+      INNER JOIN estados_paciente e ON e.valor = p.estado
       WHERE (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
         AND (p_estado IS NULL OR p.estado = p_estado)
         AND (p_busqueda IS NULL
@@ -525,7 +591,7 @@ BEGIN
              e.texto, v_total - 10,
              v_objetivos, v_acuerdos
       FROM pacientes p
-      INNER JOIN etiquetas e ON e.valor = p.estado
+      INNER JOIN estados_paciente e ON e.valor = p.estado
       WHERE p.id_paciente = p_id_paciente;
 END;
 $$;
@@ -542,14 +608,14 @@ BEGIN
 
     OPEN p_sesiones FOR
       SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.nombre,
+             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
              s.estado, t.nombres || ' ' || t.apellidos,
-             e.nombre
+             e.texto
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY s.fecha_hora DESC, s.id_sesion DESC
       LIMIT 10;
@@ -568,14 +634,14 @@ BEGIN
 
     OPEN p_sesiones FOR
       SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.nombre,
+             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
              s.estado, t.nombres || ' ' || t.apellidos,
-             e.nombre
+             e.texto
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY s.fecha_hora DESC, s.id_sesion DESC
       OFFSET 10;
@@ -649,7 +715,7 @@ BEGIN
       FROM terapeutas t
       INNER JOIN areas ar      ON ar.id_area = t.id_area
       LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'
-      INNER JOIN etiquetas e   ON e.valor = t.estado
+      INNER JOIN estados_terapeuta e ON e.valor = t.estado
       GROUP BY t.id_terapeuta, ar.nombre, e.texto
       ORDER BY t.id_terapeuta;
 END;
@@ -671,8 +737,19 @@ CREATE PROCEDURE sp_obtenerterapeuta(
 )
 LANGUAGE plpgsql
 AS $$
+DECLARE
+    v_casos    BIGINT;
+    v_sesiones BIGINT;
 BEGIN
     p_terapeuta := 'cursor_terapeuta';
+
+    SELECT COUNT(*) INTO v_casos FROM asignaciones
+     WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
+
+    SELECT COUNT(*) INTO v_sesiones
+      FROM sesiones s
+      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_terapeuta = p_id_terapeuta AND s.estado = 'cerrada';
 
     OPEN p_terapeuta FOR
       SELECT t.id_terapeuta, t.nombres,
@@ -681,15 +758,11 @@ BEGIN
              t.id_area, ar.nombre,
              t.estado, e.texto,
              to_char(t.fecha_registro, 'DD/MM/YYYY'),
-             (SELECT COUNT(*) FROM asignaciones a
-               WHERE a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'),
-             (SELECT COUNT(*) FROM sesiones s
-               INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-               WHERE a.id_terapeuta = t.id_terapeuta AND s.estado = 'cerrada'),
-             u.nombre_usuario
+             v_casos, v_sesiones,
+             u.usuario
       FROM terapeutas t
       INNER JOIN areas ar     ON ar.id_area = t.id_area
-      INNER JOIN etiquetas e  ON e.valor = t.estado
+      INNER JOIN estados_terapeuta e ON e.valor = t.estado
       LEFT JOIN usuarios u    ON u.id_terapeuta = t.id_terapeuta
       WHERE t.id_terapeuta = p_id_terapeuta;
 END;
@@ -734,8 +807,8 @@ BEGIN
     IF p_usuario IS NOT NULL THEN
         SELECT id_rol INTO v_id_rol FROM roles WHERE nombre = 'terapeuta';
 
-        INSERT INTO usuarios (nombre_usuario, password_hash, nombre_completo, id_rol, id_terapeuta)
-        VALUES (p_usuario, p_hash, p_nombres || ' ' || p_apellidos, v_id_rol, v_id_terapeuta);
+        INSERT INTO usuarios (usuario, contrasena_hash, id_rol, id_terapeuta)
+        VALUES (p_usuario, p_hash, v_id_rol, v_id_terapeuta);
     END IF;
 END;
 $$;
@@ -759,9 +832,6 @@ BEGIN
          email = p_mail,
          telefono = p_tel,
          id_area = p_area
-     WHERE id_terapeuta = p_id_terapeuta;
-
-    UPDATE usuarios SET nombre_completo = p_nombres || ' ' || p_apellidos
      WHERE id_terapeuta = p_id_terapeuta;
 END;
 $$;
@@ -812,11 +882,11 @@ BEGIN
       SELECT p.id_paciente, p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              to_char(a.fecha_inicio, 'DD/MM/YYYY'), a.motivo,
-             COUNT(s.id_sesion) FILTER (WHERE s.estado = 'cerrada'),
-             to_char(MAX(s.fecha_hora) FILTER (WHERE s.estado = 'cerrada'), 'DD/MM/YYYY')
+             COUNT(s.id_sesion),
+             to_char(MAX(s.fecha_hora), 'DD/MM/YYYY')
       FROM asignaciones a
       INNER JOIN pacientes p ON p.id_paciente = a.id_paciente
-      LEFT JOIN sesiones s   ON s.id_asignacion = a.id_asignacion
+      LEFT JOIN sesiones s   ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
       WHERE a.id_terapeuta = p_id_terapeuta
         AND a.estado = 'activa'
       GROUP BY p.id_paciente, a.fecha_inicio, a.motivo
@@ -848,7 +918,7 @@ BEGIN
       FROM asignaciones a
       INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN etiquetas e  ON e.valor = a.estado
+      INNER JOIN estados_asignacion e ON e.valor = a.estado
       WHERE a.estado = 'activa'
         AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
       ORDER BY a.fecha_inicio DESC, a.id_asignacion;
@@ -874,7 +944,7 @@ BEGIN
       FROM asignaciones a
       INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN etiquetas e  ON e.valor = a.estado
+      INNER JOIN estados_asignacion e ON e.valor = a.estado
       WHERE a.estado <> 'activa'
         AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
       ORDER BY a.estado, a.fecha_inicio DESC, a.id_asignacion;
@@ -947,11 +1017,11 @@ BEGIN
     SELECT estado INTO v_paciente FROM pacientes WHERE id_paciente = p_id_paciente;
     SELECT estado INTO v_terapeuta FROM terapeutas WHERE id_terapeuta = p_id_terapeuta;
 
-    IF v_paciente IS DISTINCT FROM 'activo' THEN
+    IF v_paciente IS NULL OR v_paciente <> 'activo' THEN
         RAISE EXCEPTION 'Solo se puede abrir un caso para un paciente activo';
     END IF;
 
-    IF v_terapeuta IS DISTINCT FROM 'activo' THEN
+    IF v_terapeuta IS NULL OR v_terapeuta <> 'activo' THEN
         RAISE EXCEPTION 'El terapeuta elegido no está activo';
     END IF;
 
@@ -977,7 +1047,7 @@ DECLARE
 BEGIN
     SELECT estado INTO v_estado FROM asignaciones WHERE id_asignacion = p_id_asignacion;
 
-    IF v_estado IS DISTINCT FROM 'activa' THEN
+    IF v_estado IS NULL OR v_estado <> 'activa' THEN
         RAISE EXCEPTION 'El caso ya está cerrado';
     END IF;
 
@@ -1049,7 +1119,7 @@ BEGIN
       INNER JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
       INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN etiquetas e    ON e.valor = pl.estado
+      INNER JOIN estados_plan e ON e.valor = pl.estado
       LEFT JOIN objetivos o     ON o.id_plan = pl.id_plan
       WHERE p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta
       GROUP BY pl.id_plan, p.codigo_paciente, p.nombres, p.apellidos,
@@ -1111,7 +1181,7 @@ DECLARE
 BEGIN
     SELECT estado INTO v_estado FROM asignaciones WHERE id_asignacion = p_id_asignacion;
 
-    IF v_estado IS DISTINCT FROM 'activa' THEN
+    IF v_estado IS NULL OR v_estado <> 'activa' THEN
         RAISE EXCEPTION 'Solo se puede crear un plan para un caso activo';
     END IF;
 
@@ -1168,7 +1238,7 @@ DECLARE
 BEGIN
     SELECT estado INTO v_estado FROM planes_terapeuticos WHERE id_plan = p_id_plan;
 
-    IF v_estado IS DISTINCT FROM 'vigente' THEN
+    IF v_estado IS NULL OR v_estado <> 'vigente' THEN
         RAISE EXCEPTION 'Solo se pueden agregar objetivos a un plan vigente';
     END IF;
 
@@ -1204,7 +1274,7 @@ BEGIN
       INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
      WHERE o.id_objetivo = p_id_objetivo;
 
-    IF v_plan IS DISTINCT FROM 'vigente' THEN
+    IF v_plan IS NULL OR v_plan <> 'vigente' THEN
         RAISE EXCEPTION 'El plan de este objetivo ya no está vigente';
     END IF;
 
@@ -1276,16 +1346,16 @@ BEGIN
              p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             s.numero_sesion, m.nombre,
+             s.numero_sesion, m.texto,
              s.estado, p.id_paciente,
-             s.fecha_hora::DATE, e.nombre,
+             s.fecha_hora::DATE, e.texto,
              s.fecha_hora <= CURRENT_TIMESTAMP + INTERVAL '30 minutes'
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       WHERE s.fecha_hora >= CURRENT_DATE
         AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
         AND (p_estado IS NULL OR s.estado = p_estado)
@@ -1349,16 +1419,16 @@ BEGIN
              p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             s.numero_sesion, m.nombre,
+             s.numero_sesion, m.texto,
              s.estado, p.id_paciente,
-             s.fecha_hora::DATE, e.nombre,
+             s.fecha_hora::DATE, e.texto,
              s.estado IN ('programada', 'confirmada', 'en_curso')
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       WHERE s.fecha_hora >= CURRENT_DATE - 14
         AND s.fecha_hora < CURRENT_DATE
         AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
@@ -1382,17 +1452,17 @@ BEGIN
              p.codigo_paciente,
              p.nombres || ' ' || p.apellidos,
              t.nombres || ' ' || t.apellidos,
-             m.nombre, s.estado,
+             m.texto, s.estado,
              p.id_paciente,
              s.fecha_hora::DATE = CURRENT_DATE,
              d.nombre || ' ' || to_char(s.fecha_hora, 'DD/MM'),
-             e.nombre
+             e.texto
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       INNER JOIN dias_semana d    ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
       WHERE s.fecha_hora >= CURRENT_DATE
         AND s.fecha_hora < CURRENT_DATE + 7
@@ -1412,7 +1482,7 @@ BEGIN
     p_modalidades := 'cursor_modalidades';
 
     OPEN p_modalidades FOR
-      SELECT codigo, nombre FROM modalidades ORDER BY nombre;
+      SELECT valor, texto FROM modalidades ORDER BY texto;
 END;
 $$;
 
@@ -1425,7 +1495,7 @@ BEGIN
     p_estados := 'cursor_estadossesion';
 
     OPEN p_estados FOR
-      SELECT codigo, nombre FROM estados_sesion ORDER BY nombre;
+      SELECT valor, texto FROM estados_sesion ORDER BY texto;
 END;
 $$;
 
@@ -1446,7 +1516,7 @@ DECLARE
 BEGIN
     SELECT estado INTO v_estado FROM asignaciones WHERE id_asignacion = p_id_asignacion;
 
-    IF v_estado IS DISTINCT FROM 'activa' THEN
+    IF v_estado IS NULL OR v_estado <> 'activa' THEN
         RAISE EXCEPTION 'Solo se pueden programar sesiones de un caso activo';
     END IF;
 
@@ -1513,17 +1583,17 @@ BEGIN
       SELECT s.id_sesion, s.numero_sesion,
              to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'),
              to_char(s.fecha_hora, 'YYYY-MM-DD"T"HH24:MI'),
-             s.duracion_min, s.modalidad, m.nombre,
+             s.duracion_min, s.modalidad, m.texto,
              s.motivo, s.observaciones, s.proxima_accion,
-             s.estado, e.nombre, e.permite_cambios,
+             s.estado, e.texto, s.estado <> 'cerrada',
              p.id_paciente, p.nombres || ' ' || p.apellidos, p.codigo_paciente,
              t.nombres || ' ' || t.apellidos, a.id_terapeuta
       FROM sesiones s
       INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
       INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
       INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.codigo = s.modalidad
-      INNER JOIN estados_sesion e ON e.codigo = s.estado
+      INNER JOIN modalidades m    ON m.valor = s.modalidad
+      INNER JOIN estados_sesion e ON e.valor = s.estado
       WHERE s.id_sesion = p_id_sesion;
 END;
 $$;
@@ -1581,26 +1651,34 @@ BEGIN
 
     OPEN p_historial FOR
       SELECT to_char(h.fecha, 'DD/MM/YYYY HH24:MI'),
-             ea.nombre, en.nombre, u.nombre_usuario
+             ea.texto, en.texto, u.usuario
       FROM historial_estados_sesion h
-      INNER JOIN estados_sesion ea ON ea.codigo = h.estado_anterior
-      INNER JOIN estados_sesion en ON en.codigo = h.estado_nuevo
+      INNER JOIN estados_sesion ea ON ea.valor = h.estado_anterior
+      INNER JOIN estados_sesion en ON en.valor = h.estado_nuevo
       LEFT JOIN usuarios u         ON u.id_usuario = h.id_usuario
       WHERE h.id_sesion = p_id_sesion
       ORDER BY h.fecha DESC, h.id_historial DESC;
 END;
 $$;
 
-CREATE PROCEDURE sp_tiposactividad(
-   OUT p_tipos REFCURSOR
+-- Objetivos del plan vigente del caso de la sesion, para ligarles una actividad
+CREATE PROCEDURE sp_objetivossesion(
+   IN p_id_sesion BIGINT,
+   OUT p_objetivos REFCURSOR
 )
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    p_tipos := 'cursor_tipos';
+    p_objetivos := 'cursor_objetivossesion';
 
-    OPEN p_tipos FOR
-      SELECT id_tipo_actividad, nombre FROM tipos_actividad ORDER BY nombre;
+    OPEN p_objetivos FOR
+      SELECT o.id_objetivo, o.descripcion
+      FROM sesiones s
+      INNER JOIN planes_terapeuticos pl ON pl.id_asignacion = s.id_asignacion
+      INNER JOIN objetivos o            ON o.id_plan = pl.id_plan
+      WHERE s.id_sesion = p_id_sesion
+        AND pl.estado = 'vigente'
+      ORDER BY o.id_objetivo;
 END;
 $$;
 
@@ -1614,33 +1692,46 @@ BEGIN
     p_actividades := 'cursor_actividades';
 
     OPEN p_actividades FOR
-      SELECT ac.id_actividad, ta.nombre, ac.descripcion, ac.duracion_min
+      SELECT ac.id_actividad, ac.descripcion, o.descripcion
       FROM actividades_sesion ac
-      INNER JOIN tipos_actividad ta ON ta.id_tipo_actividad = ac.id_tipo_actividad
+      LEFT JOIN objetivos o ON o.id_objetivo = ac.id_objetivo
       WHERE ac.id_sesion = p_id_sesion
       ORDER BY ac.id_actividad;
 END;
 $$;
 
+-- El objetivo (si se elige) debe ser del plan del mismo caso que la sesion
 CREATE PROCEDURE sp_insertaactividad(
    IN p_id_sesion BIGINT,
-   IN p_id_tipo BIGINT,
-   IN p_descripcion VARCHAR(300),
-   IN p_duracion SMALLINT
+   IN p_id_objetivo BIGINT,
+   IN p_descripcion VARCHAR(300)
 )
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_estado VARCHAR(20);
+    v_estado        VARCHAR(20);
+    v_asignacion    BIGINT;
+    v_caso_objetivo BIGINT;
 BEGIN
-    SELECT estado INTO v_estado FROM sesiones WHERE id_sesion = p_id_sesion;
+    SELECT estado, id_asignacion INTO v_estado, v_asignacion FROM sesiones WHERE id_sesion = p_id_sesion;
 
-    IF v_estado IN ('cancelada', 'no_asistio') THEN
+    IF v_estado = 'cancelada' OR v_estado = 'no_asistio' THEN
         RAISE EXCEPTION 'No se registran actividades en una sesión cancelada o a la que no asistió el paciente';
     END IF;
 
-    INSERT INTO actividades_sesion (id_sesion, id_tipo_actividad, descripcion, duracion_min)
-    VALUES (p_id_sesion, p_id_tipo, p_descripcion, p_duracion);
+    IF p_id_objetivo IS NOT NULL THEN
+        SELECT pl.id_asignacion INTO v_caso_objetivo
+          FROM objetivos o
+          INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+         WHERE o.id_objetivo = p_id_objetivo;
+
+        IF v_caso_objetivo IS NULL OR v_caso_objetivo <> v_asignacion THEN
+            RAISE EXCEPTION 'El objetivo elegido no es del plan de este paciente';
+        END IF;
+    END IF;
+
+    INSERT INTO actividades_sesion (id_sesion, id_objetivo, descripcion)
+    VALUES (p_id_sesion, p_id_objetivo, p_descripcion);
 END;
 $$;
 
@@ -1667,7 +1758,7 @@ BEGIN
       FROM acuerdos ac
       INNER JOIN sesiones s     ON s.id_sesion = ac.id_sesion
       INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      INNER JOIN etiquetas e    ON e.valor = ac.estado
+      INNER JOIN estados_acuerdo e ON e.valor = ac.estado
       WHERE a.id_paciente = p_id_paciente
       ORDER BY ac.estado DESC, ac.fecha_limite, ac.id_acuerdo;
 END;
@@ -1686,7 +1777,7 @@ DECLARE
 BEGIN
     SELECT estado, fecha_hora::DATE INTO v_estado, v_fecha FROM sesiones WHERE id_sesion = p_id_sesion;
 
-    IF v_estado IS DISTINCT FROM 'cerrada' THEN
+    IF v_estado IS NULL OR v_estado <> 'cerrada' THEN
         RAISE EXCEPTION 'Los acuerdos se registran en una sesión cerrada';
     END IF;
 
@@ -1710,7 +1801,7 @@ DECLARE
 BEGIN
     SELECT estado INTO v_estado FROM acuerdos WHERE id_acuerdo = p_id_acuerdo;
 
-    IF v_estado IS DISTINCT FROM 'pendiente' THEN
+    IF v_estado IS NULL OR v_estado <> 'pendiente' THEN
         RAISE EXCEPTION 'El acuerdo ya está %', v_estado;
     END IF;
 
@@ -1725,7 +1816,7 @@ $$;
 CREATE VIEW v_pend_sesiones AS
   SELECT p.codigo_paciente,
          t.nombres || ' ' || t.apellidos AS terapeuta,
-         'Sesión ' || s.numero_sesion || ' (' || e.nombre || ')' AS detalle,
+         'Sesión ' || s.numero_sesion || ' (' || e.texto || ')' AS detalle,
          s.fecha_hora::DATE AS fecha, p.id_paciente,
          p.nombres || ' ' || p.apellidos AS paciente,
          t.id_terapeuta, s.id_sesion
@@ -1733,7 +1824,7 @@ CREATE VIEW v_pend_sesiones AS
   INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
   INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
   INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-  INNER JOIN estados_sesion e ON e.codigo = s.estado
+  INNER JOIN estados_sesion e ON e.valor = s.estado
   WHERE a.estado = 'activa'
     AND s.fecha_hora < CURRENT_DATE
     AND s.estado IN ('programada', 'confirmada', 'en_curso');

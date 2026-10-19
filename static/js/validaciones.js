@@ -29,7 +29,19 @@ function limpiarErrores(formulario) {
   formulario.querySelectorAll('.invalido').forEach(function (campo) { campo.classList.remove('invalido'); });
 }
 
-const PATRON_TELEFONO = /^[0-9 +()\-]{7,20}$/;
+// Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
+// (la misma regla que telefono_valido en app.py)
+function telefonoValido(telefono) {
+  if (telefono.length < 7 || telefono.length > 20) {
+    return false;
+  }
+  for (const caracter of telefono) {
+    if ('0123456789 +()-'.indexOf(caracter) === -1) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // Revisa los campos del formulario segun su nombre. Regresa true si todo esta bien.
 function validarFormulario(formulario) {
@@ -55,7 +67,7 @@ function validarFormulario(formulario) {
 
   ['telefono', 'telefono_emergencia'].forEach(function (nombre) {
     const campo = formulario.elements[nombre];
-    if (campo && campo.value.trim() !== '' && !PATRON_TELEFONO.test(campo.value.trim())) {
+    if (campo && campo.value.trim() !== '' && !telefonoValido(campo.value.trim())) {
       error(campo, 'Solo dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).');
     }
   });

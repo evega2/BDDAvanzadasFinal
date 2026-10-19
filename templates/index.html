@@ -8,17 +8,55 @@
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/" class="activo">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <div class="encabezado">
   <div>
     <h1>Inicio</h1>
-    <p class="subtitulo">{{ Resumen[6] }}{% if session.rol == 'terapeuta' %} · Solo tus casos{% endif %}</p>
+    <p class="subtitulo">{{ Resumen[6] }}{% if session['rol'] == 'terapeuta' %} · Solo tus casos{% endif %}</p>
   </div>
   <div class="acciones">
     <a class="boton" href="/insertar_sesion">+ Programar sesión</a>
-    {% if session.rol in ['administrador', 'recepcion'] %}
+    {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
     <a class="boton secundario" href="/insertar">+ Registrar paciente</a>
     {% endif %}
   </div>
@@ -47,7 +85,7 @@
   </div>
 </div>
 
-{% if Resumen[5] > 0 and session.rol in ['administrador', 'recepcion'] %}
+{% if Resumen[5] > 0 and (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
 <p class="mensaje">
   {% if Resumen[5] == 1 %}1 paciente espera que se le asigne{% else %}{{ Resumen[5] }} pacientes esperan que se les asigne{% endif %} un terapeuta.
   <a href="/insertar_asignacion">Abrir caso</a>
@@ -101,7 +139,7 @@
         {% for pendiente in PendSesiones %}
         <tr>
           <td><a href="/expediente/{{ pendiente[4] }}">{{ pendiente[5] }}</a><br><span class="nota">{{ pendiente[0] }}</span></td>
-          <td>{% if session.rol != 'recepcion' %}<a href="/sesion/{{ pendiente[6] }}">{{ pendiente[2] }}</a>{% else %}{{ pendiente[2] }}{% endif %}<br><span class="nota">{{ pendiente[1] }}</span></td>
+          <td>{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ pendiente[6] }}">{{ pendiente[2] }}</a>{% else %}{{ pendiente[2] }}{% endif %}<br><span class="nota">{{ pendiente[1] }}</span></td>
           <td class="sin-salto nota">{% if pendiente[3] %}{{ pendiente[3] }}{% endif %}</td>
         </tr>
         {% endfor %}
@@ -192,7 +230,13 @@
 
 </div>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

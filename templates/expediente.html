@@ -8,7 +8,45 @@
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
 <body>
-{% include 'navbar.html' %}
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    {% if session['rol'] != 'auditor' %}
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes" class="activo">Pacientes</a></li>
+    <li><a href="/asignaciones">Casos</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
+    <li><a href="/planes">Planes</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/usuarios">Usuarios</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="contenido">
 <div class="encabezado">
@@ -17,7 +55,7 @@
     <h1>{{ Resumen[2] }} <span class="insignia {{ Resumen[4] }}">{{ Resumen[13] }}</span></h1>
     <p class="subtitulo">{{ Resumen[3] }} años · {% if Resumen[5] %}Atiende {{ Resumen[5] }}{% else %}Sin terapeuta asignado{% endif %}</p>
   </div>
-  {% if session.rol in ['administrador', 'recepcion'] %}
+  {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
   <div class="acciones">
     <a class="boton secundario" href="/editar/{{ Resumen[0] }}">Editar datos</a>
   </div>
@@ -46,7 +84,7 @@
   </div>
 </div>
 
-{% if session.rol != 'recepcion' %}
+{% if session['rol'] != 'recepcion' %}
 <section class="panel">
   <div class="panel-titulo"><h2>Objetivos del plan</h2></div>
   {% if Resumen[15] == 0 %}
@@ -73,7 +111,7 @@
       </td>
       <td class="sin-salto">{% if objetivo[8] %}{{ objetivo[8] }}{% endif %}</td>
       <td>
-        {% if objetivo[7] not in ['logrado', 'descartado'] %}
+        {% if objetivo[7] != 'logrado' and objetivo[7] != 'descartado' %}
         <form action="/avance_objetivo/{{ objetivo[0] }}" method="POST" class="en-linea sin-salto">
           <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
           <input type="number" name="valor_actual" step="0.1" required class="corto">
@@ -159,7 +197,7 @@
   <table class="lista">
     {% for sesion in Sesiones %}
     <tr>
-      <td class="sin-salto">{% if session.rol != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
+      <td class="sin-salto">{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
       <td class="sin-salto">{{ sesion[2] }}</td>
       <td>{{ sesion[3] }}</td>
       <td>{{ sesion[5] }}</td>
@@ -173,7 +211,7 @@
     <table class="lista">
       {% for sesion in Anteriores %}
     <tr>
-      <td class="sin-salto">{% if session.rol != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
+      <td class="sin-salto">{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
       <td class="sin-salto">{{ sesion[2] }}</td>
       <td>{{ sesion[3] }}</td>
       <td>{{ sesion[5] }}</td>
@@ -186,7 +224,13 @@
   {% endif %}
 </section>
 
-{% include 'footer.html' %}
+<footer class="pie">
+  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
+  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
+  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
+  (800 911 2000).</p>
+  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
+</footer>
 </div>
 </body>
 </html>

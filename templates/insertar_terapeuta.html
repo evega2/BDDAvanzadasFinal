@@ -45,23 +45,23 @@
 <table class="tabla-form">
   <tr>
     <td><label for="nombres">Nombres</label></td>
-    <td><input type="text" id="nombres" name="nombres" value="{{ Datos.get('nombres', '') }}" maxlength="100" required></td>
+    <td><input type="text" id="nombres" name="nombres" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="apellidos">Apellidos</label></td>
-    <td><input type="text" id="apellidos" name="apellidos" value="{{ Datos.get('apellidos', '') }}" maxlength="100" required></td>
+    <td><input type="text" id="apellidos" name="apellidos" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="cedula_profesional">Cédula profesional</label></td>
-    <td><input type="text" id="cedula_profesional" name="cedula_profesional" value="{{ Datos.get('cedula_profesional', '') }}" maxlength="50" required></td>
+    <td><input type="text" id="cedula_profesional" name="cedula_profesional" maxlength="50" required></td>
   </tr>
   <tr>
     <td><label for="email">Email</label></td>
-    <td><input type="email" id="email" name="email" value="{{ Datos.get('email', '') }}" maxlength="150"></td>
+    <td><input type="email" id="email" name="email" maxlength="150"></td>
   </tr>
   <tr>
     <td><label for="telefono">Teléfono</label></td>
-    <td><input type="tel" id="telefono" name="telefono" value="{{ Datos.get('telefono', '') }}" maxlength="30"></td>
+    <td><input type="tel" id="telefono" name="telefono" maxlength="30"></td>
   </tr>
   <tr>
     <td><label for="id_area">Área</label></td>
@@ -69,7 +69,7 @@
       <select id="id_area" name="id_area" required>
         <option value="">-- Seleccione --</option>
         {% for area in Areas %}
-        <option value="{{ area[0] }}" {% if AreaElegida == area[0] %}selected{% endif %}>{{ area[1] }}</option>
+        <option value="{{ area[0] }}">{{ area[1] }}</option>
         {% endfor %}
       </select>
     </td>

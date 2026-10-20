@@ -50,7 +50,7 @@
   </div>
   {% if Sesion[8] != 'cerrada' and (session['rol'] != 'terapeuta' or Sesion[14] == session['id_terapeuta']) %}
   <div class="acciones">
-    <form action="/estado_sesion/{{ Sesion[0] }}" method="POST" class="en-linea" onsubmit="return confirmarEstado(this)">
+    <form action="/estado_sesion/{{ Sesion[0] }}" method="POST" class="en-linea">
       <select name="estado">
         {% for estado in Estados %}
         <option value="{{ estado[0] }}" {% if estado[0] == Sesion[8] %}selected{% endif %}>{{ estado[1] }}</option>

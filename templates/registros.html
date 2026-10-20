@@ -53,14 +53,8 @@
 
 <form action="/pacientes" method="GET" class="filtros">
   <input type="search" name="q" value="{{ Busqueda }}" placeholder="Buscar por nombre o código">
-  <select name="estado">
-    <option value="">Todos los estados</option>
-    <option value="activo" {% if Estado == 'activo' %}selected{% endif %}>Activo</option>
-    <option value="inactivo" {% if Estado == 'inactivo' %}selected{% endif %}>Inactivo</option>
-    <option value="alta" {% if Estado == 'alta' %}selected{% endif %}>Alta</option>
-  </select>
   <button type="submit" class="secundario">Buscar</button>
-  {% if Busqueda or Estado %}<a href="/pacientes">Limpiar</a>{% endif %}
+  {% if Busqueda %}<a href="/pacientes">Limpiar</a>{% endif %}
 </form>
 
 {% if not Pacientes %}

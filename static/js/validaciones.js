@@ -86,11 +86,3 @@ function validarSesion() {
   }
   return true;
 }
-
-// Cerrar una sesion no se puede deshacer: se pide confirmacion
-function confirmarEstado(formulario) {
-  if (formulario.estado.value == 'cerrada') {
-    return confirm('Al cerrar la sesión queda registrada como realizada y ya no se podrá modificar. ¿Cerrar la sesión?');
-  }
-  return true;
-}

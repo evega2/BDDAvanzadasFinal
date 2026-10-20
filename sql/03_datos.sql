@@ -90,10 +90,9 @@ INSERT INTO areas (nombre, descripcion) VALUES
 ('Terapia breve', 'Intervenciones focalizadas de pocas sesiones');
 
 INSERT INTO roles (nombre, descripcion) VALUES
-('administrador', 'Acceso total: usuarios, terapeutas, consultas y bitácora'),
-('recepcion', 'Registra pacientes, abre y cierra casos y maneja la agenda'),
-('terapeuta', 'Atiende solo a sus pacientes asignados: expediente, planes y sesiones'),
-('auditor', 'Solo lectura de la bitácora y de los indicadores agregados');
+('administrador', 'Acceso total: pacientes, terapeutas, sesiones y consultas'),
+('recepcion', 'Registra pacientes y maneja la agenda de sesiones'),
+('terapeuta', 'Consulta pacientes y cambia el estado de sus propias sesiones');
 
 INSERT INTO terapeutas (nombres, apellidos, cedula_profesional, email, telefono, id_area, estado) VALUES
 ('Paola', 'Reyes Reyes', 'CED-2721960', 'paola.reyes1@terapia.mx', '8139986987', 1, 'activo'),
@@ -2480,7 +2479,6 @@ INSERT INTO acuerdos (id_sesion, descripcion, fecha_limite, estado, fecha_regist
 INSERT INTO usuarios (usuario, contrasena_hash, id_rol, id_terapeuta, activo) VALUES
 ('admin', 'pbkdf2:sha256:1000000$MEsoEkBK8O6C7xp8$7d20efc2edcd90c7762d0ed3eb80cede25169857bed3d9cbc632a4dd1f2881b7', 1, NULL, true),
 ('recepcion', 'pbkdf2:sha256:1000000$V3DzirrJOPcD5AMc$9e730551695e0f6749929b194a3b6713732770870d895eed40cee2d81242070a', 2, NULL, true),
-('auditor', 'pbkdf2:sha256:1000000$vWQuongKSqhXJ3uG$3f04475d2725740a52ebd9cb245ecc2acb07aa36580857c6a65cdbd4ba9011cf', 4, NULL, true),
 ('preyes1', 'pbkdf2:sha256:1000000$TUmMjV1mLEBm20Uq$41fd3718fdaa04072ed81f04af3f1078316f1bb8e0a842e6cde454c2f8f42fec', 3, 1, true),
 ('sgarcia2', 'pbkdf2:sha256:1000000$6WiMzczCCkIbr3S8$b14f12e62057ac73e048563f5081373c3a6789f2218d5a60f7879ec2271229f4', 3, 2, true),
 ('rrivera3', 'pbkdf2:sha256:1000000$gXf5IUcUum1nu3lr$2cca532d83b63db73c037f8254ec9dc5df58d9b3e6a71d4c21974c301e4f23d8', 3, 3, true),

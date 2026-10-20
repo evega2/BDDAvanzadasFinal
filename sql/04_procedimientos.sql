@@ -1,36 +1,3 @@
--- Funcion
-
--- Dos sesiones del mismo terapeuta se traslapan si una empieza antes de que termine la otra.
--- Es una FUNCTION (regresa un valor y se usa dentro de una expresion), no un PROCEDURE.
-CREATE OR REPLACE FUNCTION fn_hay_traslape(
-    p_id_asignacion BIGINT,
-    p_fecha_hora    TIMESTAMP,
-    p_duracion      INTEGER,
-    p_id_sesion     BIGINT
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_terapeuta BIGINT;
-    v_choques   BIGINT;
-BEGIN
-    SELECT id_terapeuta INTO v_terapeuta FROM asignaciones WHERE id_asignacion = p_id_asignacion;
-
-    SELECT COUNT(*) INTO v_choques
-      FROM sesiones s
-      JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_terapeuta = v_terapeuta
-       AND s.estado IN ('programada', 'confirmada', 'en_curso')
-       AND (p_id_sesion IS NULL OR s.id_sesion <> p_id_sesion)
-       AND s.fecha_hora < p_fecha_hora + p_duracion * INTERVAL '1 minute'
-       AND p_fecha_hora < s.fecha_hora + s.duracion_min * INTERVAL '1 minute';
-
-    RETURN v_choques > 0;
-END;
-$$;
-
-
 -- Inicio de sesion
 
 -- La contraseña se compara en Flask con check_password_hash: aqui solo se lee el hash
@@ -57,10 +24,8 @@ $$;
 -- Pacientes
 
 -- p_busqueda: nombre, apellido o codigo (NULL = sin filtro)
--- p_estado: activo, inactivo o alta (NULL = todos)
 CREATE PROCEDURE sp_obtenerpacientes(
    IN p_busqueda VARCHAR(100),
-   IN p_estado VARCHAR(20),
    OUT p_pacientes REFCURSOR
 )
 LANGUAGE plpgsql
@@ -80,10 +45,9 @@ BEGIN
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN generos g      ON g.valor = p.genero
       INNER JOIN estados_paciente e ON e.valor = p.estado
-      WHERE (p_estado IS NULL OR p.estado = p_estado)
-        AND (p_busqueda IS NULL
-             OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
-             OR p.codigo_paciente ILIKE '%' || p_busqueda || '%')
+      WHERE p_busqueda IS NULL
+         OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
+         OR p.codigo_paciente ILIKE '%' || p_busqueda || '%'
       ORDER BY p.id_paciente;
 END;
 $$;
@@ -114,8 +78,8 @@ BEGIN
 END;
 $$;
 
--- Registra al paciente, su consentimiento y su caso con el terapeuta elegido,
--- todo en la misma transaccion: si algo falla no se guarda nada.
+-- Registra al paciente y su caso con el terapeuta elegido, en la misma
+-- transaccion: si algo falla no se guarda nada.
 -- Rechaza un posible duplicado: mismo nombre completo y misma fecha de nacimiento.
 CREATE PROCEDURE sp_insertapaciente(
    IN p_nombres VARCHAR(100),
@@ -127,7 +91,6 @@ CREATE PROCEDURE sp_insertapaciente(
    IN p_dir TEXT,
    IN p_contacto VARCHAR(150),
    IN p_tel_emergencia VARCHAR(30),
-   IN p_acepta_tratamiento BOOLEAN,
    IN p_id_terapeuta BIGINT
 )
 LANGUAGE plpgsql
@@ -137,10 +100,6 @@ DECLARE
     v_duplicado   VARCHAR(20);
     v_terapeuta   VARCHAR(20);
 BEGIN
-    IF p_acepta_tratamiento IS NULL OR p_acepta_tratamiento = false THEN
-        RAISE EXCEPTION 'El paciente debe aceptar el consentimiento de tratamiento';
-    END IF;
-
     IF p_fecha > CURRENT_DATE THEN
         RAISE EXCEPTION 'La fecha de nacimiento no puede ser futura';
     END IF;
@@ -167,16 +126,12 @@ BEGIN
             p_dir, p_contacto, p_tel_emergencia)
     RETURNING id_paciente INTO v_id_paciente;
 
-    INSERT INTO consentimientos (id_paciente, acepta_tratamiento)
-    VALUES (v_id_paciente, p_acepta_tratamiento);
-
     INSERT INTO asignaciones (id_paciente, id_terapeuta)
     VALUES (v_id_paciente, p_id_terapeuta);
 END;
 $$;
 
--- Actualiza los datos del paciente y su terapeuta.
--- Si no tenia caso activo se le abre uno; si ya tenia, el caso pasa al terapeuta elegido.
+-- Actualiza los datos personales del paciente (el terapeuta se elige al registrarlo)
 CREATE PROCEDURE sp_actualizapaciente(
   IN p_id_paciente BIGINT,
   IN p_nombres VARCHAR(100),
@@ -187,15 +142,12 @@ CREATE PROCEDURE sp_actualizapaciente(
   IN p_telefono VARCHAR(30),
   IN p_direccion TEXT,
   IN p_contacto VARCHAR(150),
-  IN p_tel_emergencia VARCHAR(30),
-  IN p_id_terapeuta BIGINT
+  IN p_tel_emergencia VARCHAR(30)
 )
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_estado     VARCHAR(20);
-    v_terapeuta  VARCHAR(20);
-    v_caso       BIGINT;
+    v_estado VARCHAR(20);
 BEGIN
     SELECT estado INTO v_estado FROM pacientes WHERE id_paciente = p_id_paciente;
 
@@ -205,12 +157,6 @@ BEGIN
 
     IF p_fecha_nacimiento > CURRENT_DATE THEN
         RAISE EXCEPTION 'La fecha de nacimiento no puede ser futura';
-    END IF;
-
-    SELECT estado INTO v_terapeuta FROM terapeutas WHERE id_terapeuta = p_id_terapeuta;
-
-    IF v_terapeuta IS NULL OR v_terapeuta <> 'activo' THEN
-        RAISE EXCEPTION 'El terapeuta elegido no está activo';
     END IF;
 
     UPDATE pacientes SET
@@ -224,16 +170,6 @@ BEGIN
          contacto_emergencia = p_contacto,
          telefono_emergencia = p_tel_emergencia
      WHERE id_paciente = p_id_paciente;
-
-    SELECT id_asignacion INTO v_caso FROM asignaciones
-     WHERE id_paciente = p_id_paciente AND estado = 'activa';
-
-    IF v_caso IS NULL THEN
-        INSERT INTO asignaciones (id_paciente, id_terapeuta)
-        VALUES (p_id_paciente, p_id_terapeuta);
-    ELSE
-        UPDATE asignaciones SET id_terapeuta = p_id_terapeuta WHERE id_asignacion = v_caso;
-    END IF;
 END;
 $$;
 
@@ -373,7 +309,7 @@ END;
 $$;
 
 -- Baja logica del terapeuta y de su usuario.
--- No se da de baja a quien todavia tiene pacientes: primero hay que pasarlos a otro terapeuta.
+-- No se da de baja a quien todavia tiene pacientes activos.
 CREATE PROCEDURE sp_bajaterapeuta(
    IN p_id_terapeuta BIGINT
 )
@@ -393,7 +329,7 @@ BEGIN
      WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
 
     IF v_casos > 0 THEN
-        RAISE EXCEPTION 'El terapeuta tiene % pacientes activos; asígnalos a otro terapeuta antes de darlo de baja', v_casos;
+        RAISE EXCEPTION 'El terapeuta tiene % pacientes activos; no se puede dar de baja', v_casos;
     END IF;
 
     UPDATE terapeutas SET estado = 'inactivo' WHERE id_terapeuta = p_id_terapeuta;
@@ -462,8 +398,8 @@ BEGIN
 END;
 $$;
 
--- Programa una sesion con el terapeuta del paciente: el paciente debe tener un caso activo,
--- la fecha debe ser futura y el terapeuta no puede tener otra sesion a la misma hora
+-- Programa una sesion con el terapeuta del paciente: el paciente debe tener un caso activo
+-- y la fecha debe ser futura
 CREATE PROCEDURE sp_insertasesion(
    IN p_id_paciente BIGINT,
    IN p_fecha_hora TIMESTAMP,
@@ -486,14 +422,6 @@ BEGIN
 
     IF p_fecha_hora < CURRENT_TIMESTAMP THEN
         RAISE EXCEPTION 'No se puede programar una sesión en el pasado';
-    END IF;
-
-    IF p_duracion < 15 OR p_duracion > 180 THEN
-        RAISE EXCEPTION 'La duración debe estar entre 15 y 180 minutos';
-    END IF;
-
-    IF fn_hay_traslape(v_caso, p_fecha_hora, p_duracion, NULL) THEN
-        RAISE EXCEPTION 'El terapeuta ya tiene otra sesión en ese horario';
     END IF;
 
     SELECT MAX(numero_sesion) INTO v_numero
@@ -519,11 +447,10 @@ CREATE PROCEDURE sp_actualizasesion(
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_estado     VARCHAR(20);
-    v_fecha      TIMESTAMP;
-    v_asignacion BIGINT;
+    v_estado VARCHAR(20);
+    v_fecha  TIMESTAMP;
 BEGIN
-    SELECT estado, fecha_hora, id_asignacion INTO v_estado, v_fecha, v_asignacion
+    SELECT estado, fecha_hora INTO v_estado, v_fecha
       FROM sesiones WHERE id_sesion = p_id_sesion;
 
     IF v_estado IS NULL THEN
@@ -536,14 +463,6 @@ BEGIN
 
     IF p_fecha_hora <> v_fecha AND p_fecha_hora < CURRENT_TIMESTAMP THEN
         RAISE EXCEPTION 'No se puede mover una sesión al pasado';
-    END IF;
-
-    IF p_duracion < 15 OR p_duracion > 180 THEN
-        RAISE EXCEPTION 'La duración debe estar entre 15 y 180 minutos';
-    END IF;
-
-    IF fn_hay_traslape(v_asignacion, p_fecha_hora, p_duracion, p_id_sesion) THEN
-        RAISE EXCEPTION 'El terapeuta ya tiene otra sesión en ese horario';
     END IF;
 
     UPDATE sesiones SET
@@ -564,13 +483,10 @@ CREATE PROCEDURE sp_cambiaestadosesion(
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_estado     VARCHAR(20);
-    v_fecha      TIMESTAMP;
-    v_duracion   INTEGER;
-    v_asignacion BIGINT;
+    v_estado VARCHAR(20);
+    v_fecha  TIMESTAMP;
 BEGIN
-    SELECT estado, fecha_hora, duracion_min, id_asignacion
-      INTO v_estado, v_fecha, v_duracion, v_asignacion
+    SELECT estado, fecha_hora INTO v_estado, v_fecha
       FROM sesiones WHERE id_sesion = p_id_sesion;
 
     IF v_estado IS NULL THEN
@@ -583,14 +499,6 @@ BEGIN
 
     IF p_estado IN ('cerrada', 'no_asistio', 'en_curso') AND v_fecha > CURRENT_TIMESTAMP + INTERVAL '30 minutes' THEN
         RAISE EXCEPTION 'La sesión todavía no empieza; solo puede quedar programada, confirmada o cancelada';
-    END IF;
-
-    -- Si una sesion cancelada (o no asistida) se vuelve a activar, su horario pudo haberse
-    -- ocupado mientras tanto: se revisa el traslape igual que al programarla
-    IF (v_estado = 'cancelada' OR v_estado = 'no_asistio')
-       AND p_estado IN ('programada', 'confirmada', 'en_curso')
-       AND fn_hay_traslape(v_asignacion, v_fecha, v_duracion, p_id_sesion) THEN
-        RAISE EXCEPTION 'El terapeuta ya tiene otra sesión en ese horario';
     END IF;
 
     UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;

@@ -13,7 +13,7 @@ ProyectoFinal/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
 │   ├── 03_datos.sql           datos ficticios, incluidos los usuarios de prueba
-│   ├── 04_procedimientos.sql  15 stored procedures y 1 función
+│   ├── 04_procedimientos.sql  15 stored procedures
 │   └── 05_vistas.sql          15 vistas: 4 que leen las páginas y 11 de consulta
 ├── templates/                 15 plantillas (cada una trae su barra de navegación y sus mensajes)
 └── static/
@@ -38,8 +38,6 @@ ProyectoFinal/
   como en clase (`CALL sp_obtenerpaciente(%s, NULL)` + `FETCH ALL FROM cursor_paciente`).
 - **Leer listas fijas:** `SELECT` a una vista (`v_indicadores`, `v_terapeutas`,
   `v_pacientes_terapeuta`, `v_sesiones_paciente`).
-- **Función:** `fn_hay_traslape` revisa que un terapeuta no tenga dos sesiones a la misma hora. Es
-  una función (regresa un valor y se usa dentro de un `IF`) y no un procedimiento.
 
 ## Usuarios y roles
 

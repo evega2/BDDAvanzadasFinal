@@ -117,21 +117,6 @@ def telefono_valido(telefono):
   return True
 
 
-# email
-def email_valido(email):
-  if ' ' in email or email.count('@') != 1:
-    return False
-  usuario, dominio = email.split('@')
-  return usuario != '' and '.' in dominio and not dominio.startswith('.') and not dominio.endswith('.')
-
-# contacto
-def validar_contacto(errores, email, telefono):
-  if email and not email_valido(email):
-    errores.append('El email no tiene un formato válido.')
-  if telefono and not telefono_valido(telefono):
-    errores.append('El teléfono solo puede tener dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).')
-
-
 def validar_paciente(formulario):
   errores = []
   if not formulario['nombres'].strip() or not formulario['apellidos'].strip():
@@ -142,11 +127,10 @@ def validar_paciente(formulario):
       errores.append('La fecha de nacimiento no puede ser futura.')
   except ValueError:
     errores.append('La fecha de nacimiento no es válida.')
-  validar_contacto(errores, formulario['email'], formulario['telefono'])
+  if formulario['telefono'] and not telefono_valido(formulario['telefono']):
+    errores.append('El teléfono solo puede tener dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).')
   if formulario['telefono_emergencia'] and not telefono_valido(formulario['telefono_emergencia']):
     errores.append('El teléfono de emergencia no tiene un formato válido.')
-  if not formulario['id_terapeuta'].isdigit():
-    errores.append('Elige un terapeuta.')
   return errores
 
 
@@ -156,7 +140,8 @@ def validar_terapeuta(formulario):
     errores.append('Nombres y apellidos son obligatorios.')
   if not formulario['cedula_profesional'].strip():
     errores.append('La cédula profesional es obligatoria.')
-  validar_contacto(errores, formulario['email'], formulario['telefono'])
+  if formulario['telefono'] and not telefono_valido(formulario['telefono']):
+    errores.append('El teléfono solo puede tener dígitos, espacios, +, - y paréntesis (7 a 20 caracteres).')
   return errores
 
 
@@ -227,27 +212,26 @@ def principal():
 
 # Pacientes
 
-# Lista de pacientes con busqueda por nombre o codigo y filtro por estado
+# Lista de pacientes con busqueda por nombre o codigo
 @app.route('/pacientes')
 def pacientes():
   acceso = revisar_acceso([])
   if acceso:
     return acceso
   busqueda = request.args.get('q', '').strip()
-  estado = request.args.get('estado', '')
 
   conexion = conectar()
   cur = conexion.cursor()
 
-  # Si no hay busqueda o estado se manda NULL y el SP no filtra
-  cur.execute("CALL sp_obtenerpacientes(%s, %s, NULL)", (busqueda or None, estado or None))
+  # Si no hay busqueda se manda NULL y el SP no filtra
+  cur.execute("CALL sp_obtenerpacientes(%s, NULL)", (busqueda or None,))
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
   cur.close()
   conexion.close()
 
-  return render_template('registros.html', Pacientes=Pacientes, Busqueda=busqueda, Estado=estado)
+  return render_template('registros.html', Pacientes=Pacientes, Busqueda=busqueda)
 
 
 # Formulario para registrar un paciente (necesita la lista de terapeutas)
@@ -256,8 +240,7 @@ def insertar():
   acceso = revisar_acceso(['administrador', 'recepcion'])
   if acceso:
     return acceso
-  return render_template('insertar.html', Datos={}, Terapeutas=obtener_terapeutas_activos(),
-                         TerapeutaElegido=None)
+  return render_template('insertar.html', Terapeutas=obtener_terapeutas_activos())
 
 
 @app.route('/registra', methods=['POST'])
@@ -266,20 +249,11 @@ def registra():
   if acceso:
     return acceso
   errores = validar_paciente(request.form)
-  # el checkbox del consentimiento solo llega en el formulario si se marco
-  tratamiento = 'acepta_tratamiento' in request.form
-  if not tratamiento:
-    errores.append('El paciente debe aceptar el consentimiento de tratamiento.')
-
-  # para que el <select> conserve el terapeuta elegido si hay que regresar al formulario
-  elegido = None
-  if request.form['id_terapeuta'].isdigit():
-    elegido = int(request.form['id_terapeuta'])
-
+  if request.form['id_terapeuta'] == '':
+    errores.append('Elige un terapeuta.')
   if errores:
     mostrar_errores(errores)
-    return render_template('insertar.html', Datos=request.form, Terapeutas=obtener_terapeutas_activos(),
-                           TerapeutaElegido=elegido)
+    return redirect(url_for('insertar'))
 
   nombres = request.form['nombres'].strip()
   apellidos = request.form['apellidos'].strip()
@@ -290,14 +264,14 @@ def registra():
   dir = request.form['direccion'].strip() or None
   contacto = request.form['contacto_emergencia'].strip() or None
   tel_emerg = request.form['telefono_emergencia'].strip() or None
+  terapeuta = request.form['id_terapeuta']
 
-  if ejecutar("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, tratamiento, elegido),
+  if ejecutar("CALL sp_insertapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, terapeuta),
               'Paciente registrado.'):
     return redirect(url_for('pacientes'))
-  # si el SP rechazo el registro (un duplicado) se regresa al formulario con los datos
-  return render_template('insertar.html', Datos=request.form, Terapeutas=obtener_terapeutas_activos(),
-                         TerapeutaElegido=elegido)
+  # si el SP rechazo el registro (un duplicado) se regresa al formulario
+  return redirect(url_for('insertar'))
 
 
 # Carga un paciente en el formulario de edicion
@@ -322,7 +296,7 @@ def editar(id_paciente):
   if Paciente[10] != 'activo':
     flash('Solo se pueden editar pacientes activos.', 'error')
     return redirect(url_for('expediente', id_paciente=id_paciente))
-  return render_template('actualizar.html', Paciente=Paciente, Terapeutas=obtener_terapeutas_activos())
+  return render_template('actualizar.html', Paciente=Paciente)
 
 
 @app.route('/actualizar', methods=['POST'])
@@ -346,10 +320,9 @@ def actualizar():
   dir = request.form['direccion'].strip() or None
   contacto = request.form['contacto_emergencia'].strip() or None
   tel_emerg = request.form['telefono_emergencia'].strip() or None
-  terapeuta = request.form['id_terapeuta']
 
-  if ejecutar("CALL sp_actualizapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-              (id_paciente, nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, terapeuta),
+  if ejecutar("CALL sp_actualizapaciente(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (id_paciente, nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg),
               'Datos del paciente actualizados.'):
     return redirect(url_for('expediente', id_paciente=id_paciente))
   return redirect(url_for('editar', id_paciente=id_paciente))
@@ -438,7 +411,7 @@ def insertar_terapeuta():
   acceso = revisar_acceso(['administrador'])
   if acceso:
     return acceso
-  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos={}, AreaElegida=None)
+  return render_template('insertar_terapeuta.html', Areas=obtener_areas())
 
 
 @app.route('/registra_terapeuta', methods=['POST'])
@@ -449,8 +422,7 @@ def registra_terapeuta():
   errores = validar_terapeuta(request.form)
   if errores:
     mostrar_errores(errores)
-    return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form,
-                           AreaElegida=int(request.form['id_area']))
+    return redirect(url_for('insertar_terapeuta'))
 
   nombres = request.form['nombres'].strip()
   apellidos = request.form['apellidos'].strip()
@@ -463,8 +435,7 @@ def registra_terapeuta():
               (nombres, apellidos, cedula, mail, tel, area),
               'Terapeuta registrado.'):
     return redirect(url_for('terapeutas'))
-  return render_template('insertar_terapeuta.html', Areas=obtener_areas(), Datos=request.form,
-                         AreaElegida=int(area))
+  return redirect(url_for('insertar_terapeuta'))
 
 
 @app.route('/editar_terapeuta/<int:id_terapeuta>')
@@ -529,20 +500,15 @@ def sesiones():
   acceso = revisar_acceso([])
   if acceso:
     return acceso
-  # El terapeuta solo ve sus sesiones; los demas pueden filtrar por terapeuta
+  # El terapeuta solo ve sus sesiones; los demas ven todas (NULL = sin filtro)
+  terapeuta = None
   if session['rol'] == 'terapeuta':
     terapeuta = session['id_terapeuta']
-  else:
-    terapeuta = None
-    filtro = request.args.get('terapeuta', '')
-    if filtro.isdigit():
-      terapeuta = int(filtro)
   estado = request.args.get('estado') or None
 
   conexion = conectar()
   cur = conexion.cursor()
 
-  # Si un filtro viene vacio se manda NULL y el SP no filtra por el
   cur.execute("CALL sp_obtenersesiones(%s, %s, NULL)", (terapeuta, estado))
   cur.execute("FETCH ALL FROM cursor_sesiones")
   Sesiones = cur.fetchall()
@@ -550,12 +516,12 @@ def sesiones():
   cur.close()
   conexion.close()
 
-  return render_template('sesiones.html', Sesiones=Sesiones,
-                         Terapeutas=obtener_terapeutas_activos(), Estados=obtener_estados_sesion(),
-                         FiltroTerapeuta=terapeuta, FiltroEstado=estado)
+  return render_template('sesiones.html', Sesiones=Sesiones, Estados=obtener_estados_sesion(),
+                         FiltroEstado=estado)
 
 
-# El formulario lista los pacientes activos (el mismo SP de la lista de pacientes)
+# El formulario lista a los pacientes (el mismo SP de la lista de pacientes);
+# la plantilla solo muestra los que tienen terapeuta
 @app.route('/insertar_sesion')
 def insertar_sesion():
   acceso = revisar_acceso(['administrador', 'recepcion'])
@@ -564,7 +530,7 @@ def insertar_sesion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerpacientes(NULL, 'activo', NULL)")
+  cur.execute("CALL sp_obtenerpacientes(NULL, NULL)")
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 

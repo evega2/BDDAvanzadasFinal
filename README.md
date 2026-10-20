@@ -13,13 +13,23 @@ ProyectoFinal/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
 │   ├── 03_datos.sql           datos ficticios, incluidos los usuarios de prueba
-│   ├── 04_procedimientos.sql  10 funciones, 6 vistas de pendientes y 69 stored procedures
-│   └── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
+│   ├── 04_procedimientos.sql  10 funciones y 23 stored procedures (todo lo que modifica datos)
+│   └── 05_vistas.sql          35 vistas: 16 que lee la app, 6 de pendientes y 13 de consulta
 ├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
 └── static/
     ├── css/estilo.css
     └── js/validaciones.js
 ```
+
+## Cómo se reparte la lógica
+
+- **Stored procedures (23):** todo lo que modifica datos (altas, ediciones, bajas, cambios de estado,
+  contraseñas), con sus reglas de negocio y `RAISE EXCEPTION`. Además `sp_login`,
+  `sp_obtenerpacientes` (búsqueda) y `sp_resumeninicio` (indicadores) como ejemplo del patrón
+  de clase con refcursor.
+- **Vistas (35):** todo lo que solo se muestra. Flask las lee con `SELECT ... FROM v_... WHERE ...`;
+  para filtrar por terapeuta usa `id_terapeuta = COALESCE(%s, id_terapeuta)`, que con NULL no filtra.
+- **Funciones (10):** cálculos que usan los SP y las vistas (avance, adherencia, permisos, traslapes).
 
 ## Usuarios y roles
 

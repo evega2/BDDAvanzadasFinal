@@ -278,36 +278,6 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE sp_obtenerusuarios(
-   OUT p_usuarios REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_usuarios := 'cursor_usuarios';
-
-    OPEN p_usuarios FOR
-      SELECT u.id_usuario, u.usuario,
-             r.nombre, t.nombres || ' ' || t.apellidos,
-             u.activo, to_char(u.ultimo_acceso, 'DD/MM/YYYY HH24:MI'),
-             u.contrasena_hash <> '!'
-      FROM usuarios u
-      INNER JOIN roles r     ON r.id_rol = u.id_rol
-      LEFT JOIN terapeutas t ON t.id_terapeuta = u.id_terapeuta
-      ORDER BY r.id_rol, u.usuario;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentausuarios(
-   OUT p_total BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    SELECT COUNT(*) INTO p_total FROM usuarios;
-END;
-$$;
-
 CREATE PROCEDURE sp_cambiaestadousuario(
    IN p_id_usuario BIGINT,
    IN p_activo BOOLEAN
@@ -327,26 +297,6 @@ BEGIN
     END IF;
 
     UPDATE usuarios SET activo = p_activo WHERE id_usuario = p_id_usuario;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenerbitacora(
-   OUT p_bitacora REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_bitacora := 'cursor_bitacora';
-
-    OPEN p_bitacora FOR
-      SELECT b.id_bitacora, to_char(b.fecha, 'DD/MM/YYYY HH24:MI:SS'),
-             u.usuario, b.tabla,
-             b.operacion, b.id_registro, b.detalle,
-             lower(b.operacion)
-      FROM bitacora b
-      LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
-      ORDER BY b.fecha DESC, b.id_bitacora DESC
-      LIMIT 200;
 END;
 $$;
 
@@ -390,42 +340,6 @@ BEGIN
              OR p.codigo_paciente ILIKE '%' || p_busqueda || '%')
       GROUP BY p.id_paciente, t.nombres, t.apellidos, g.texto, e.texto, a.id_asignacion
       ORDER BY p.id_paciente;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentapacientes(
-   IN p_id_terapeuta BIGINT,
-   OUT p_total BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    IF p_id_terapeuta IS NULL THEN
-        SELECT COUNT(*) INTO p_total FROM pacientes;
-    ELSE
-        SELECT COUNT(*) INTO p_total FROM asignaciones
-         WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
-    END IF;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenerpaciente(
-    IN p_id_paciente BIGINT,
-    OUT p_paciente REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_paciente := 'cursor_paciente';
-
-    OPEN p_paciente FOR
-      SELECT id_paciente, nombres,
-             apellidos, fecha_nacimiento,
-             genero, email, telefono,
-             direccion, contacto_emergencia,
-             telefono_emergencia, estado,
-             codigo_paciente
-      FROM pacientes WHERE id_paciente = p_id_paciente;
 END;
 $$;
 
@@ -524,9 +438,11 @@ BEGIN
 END;
 $$;
 
--- Baja logica: el expediente se conserva y el paciente queda inactivo
-CREATE PROCEDURE sp_bajapaciente(
-  IN p_id_paciente BIGINT
+-- Baja logica (inactivo) o reactivacion (activo) de un paciente.
+-- El expediente se conserva; no se da de baja a quien tiene un caso activo.
+CREATE PROCEDURE sp_cambiaestadopaciente(
+  IN p_id_paciente BIGINT,
+  IN p_estado VARCHAR(20)
 )
 LANGUAGE plpgsql
 AS $$
@@ -540,210 +456,26 @@ BEGIN
     RAISE EXCEPTION 'No existe el paciente %', p_id_paciente;
   END IF;
 
-  IF v_estado = 'inactivo' THEN
-    RAISE EXCEPTION 'El paciente ya está dado de baja';
+  IF p_estado = 'inactivo' THEN
+    IF v_estado = 'inactivo' THEN
+      RAISE EXCEPTION 'El paciente ya está dado de baja';
+    END IF;
+
+    SELECT COUNT(*) INTO v_casos FROM asignaciones
+     WHERE id_paciente = p_id_paciente AND estado = 'activa';
+
+    IF v_casos > 0 THEN
+      RAISE EXCEPTION 'El paciente tiene un caso activo; ciérralo antes de darlo de baja';
+    END IF;
+  ELSIF p_estado = 'activo' THEN
+    IF v_estado = 'activo' THEN
+      RAISE EXCEPTION 'El paciente ya está activo';
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'Estado no válido: %', p_estado;
   END IF;
 
-  SELECT COUNT(*) INTO v_casos FROM asignaciones
-   WHERE id_paciente = p_id_paciente AND estado = 'activa';
-
-  IF v_casos > 0 THEN
-    RAISE EXCEPTION 'El paciente tiene un caso activo; ciérralo antes de darlo de baja';
-  END IF;
-
-  UPDATE pacientes SET estado = 'inactivo' WHERE id_paciente = p_id_paciente;
-END;
-$$;
-
-CREATE PROCEDURE sp_reactivapaciente(
-  IN p_id_paciente BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  UPDATE pacientes SET estado = 'activo'
-   WHERE id_paciente = p_id_paciente AND estado <> 'activo';
-END;
-$$;
-
-CREATE PROCEDURE sp_resumenpaciente(
-    IN p_id_paciente BIGINT,
-    OUT p_resumen REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_terapeuta  TEXT;
-    v_total      BIGINT;
-    v_asistidas  BIGINT;
-    v_faltas     BIGINT;
-    v_canceladas BIGINT;
-    v_ultima     TEXT;
-    v_proxima    TEXT;
-    v_objetivos  BIGINT;
-    v_acuerdos   BIGINT;
-BEGIN
-    p_resumen := 'cursor_resumen';
-
-    SELECT t.nombres || ' ' || t.apellidos INTO v_terapeuta
-      FROM asignaciones a
-      INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-     WHERE a.id_paciente = p_id_paciente AND a.estado = 'activa';
-
-    SELECT COUNT(*) INTO v_total
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente;
-
-    SELECT COUNT(*) INTO v_asistidas
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cerrada';
-
-    SELECT COUNT(*) INTO v_faltas
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente AND s.estado = 'no_asistio';
-
-    SELECT COUNT(*) INTO v_canceladas
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cancelada';
-
-    SELECT to_char(MAX(s.fecha_hora), 'DD/MM/YYYY') INTO v_ultima
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente AND s.estado = 'cerrada';
-
-    SELECT to_char(MIN(s.fecha_hora), 'DD/MM HH24:MI') INTO v_proxima
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente
-       AND s.fecha_hora > CURRENT_TIMESTAMP
-       AND s.estado IN ('programada', 'confirmada');
-
-    SELECT COUNT(*) INTO v_objetivos
-      FROM objetivos o
-      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
-      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
-     WHERE a.id_paciente = p_id_paciente AND pl.estado = 'vigente';
-
-    SELECT COUNT(*) INTO v_acuerdos
-      FROM acuerdos ac
-      INNER JOIN sesiones s     ON s.id_sesion = ac.id_sesion
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_paciente = p_id_paciente;
-
-    OPEN p_resumen FOR
-      SELECT p.id_paciente, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER, p.estado,
-             v_terapeuta,
-             v_total, v_asistidas, v_faltas, v_canceladas,
-             v_ultima, v_proxima,
-             fn_adherencia(p.id_paciente),
-             e.texto, v_total - 10,
-             v_objetivos, v_acuerdos
-      FROM pacientes p
-      INNER JOIN estados_paciente e ON e.valor = p.estado
-      WHERE p.id_paciente = p_id_paciente;
-END;
-$$;
-
--- Las 10 sesiones mas recientes del paciente
-CREATE PROCEDURE sp_sesionespaciente(
-    IN p_id_paciente BIGINT,
-    OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_sesionespaciente';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
-             s.estado, t.nombres || ' ' || t.apellidos,
-             e.texto
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      WHERE a.id_paciente = p_id_paciente
-      ORDER BY s.fecha_hora DESC, s.id_sesion DESC
-      LIMIT 10;
-END;
-$$;
-
--- Las sesiones anteriores a las 10 mas recientes
-CREATE PROCEDURE sp_sesionesanteriores(
-    IN p_id_paciente BIGINT,
-    OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_sesionesanteriores';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'), m.texto,
-             s.estado, t.nombres || ' ' || t.apellidos,
-             e.texto
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      WHERE a.id_paciente = p_id_paciente
-      ORDER BY s.fecha_hora DESC, s.id_sesion DESC
-      OFFSET 10;
-END;
-$$;
-
--- Sesiones cerradas del paciente, para agregarles un acuerdo
-CREATE PROCEDURE sp_sesionescerradas(
-    IN p_id_paciente BIGINT,
-    OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_sesionescerradas';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY')
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      WHERE a.id_paciente = p_id_paciente
-        AND s.estado = 'cerrada'
-      ORDER BY s.fecha_hora DESC, s.id_sesion DESC;
-END;
-$$;
-
-CREATE PROCEDURE sp_objetivospaciente(
-    IN p_id_paciente BIGINT,
-    OUT p_objetivos REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_objetivos := 'cursor_objetivos';
-
-    OPEN p_objetivos FOR
-      SELECT o.id_objetivo, o.descripcion,
-             o.indicador, o.valor_inicial::FLOAT8,
-             o.valor_meta::FLOAT8, o.valor_actual::FLOAT8,
-             fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual),
-             o.estado, to_char(o.fecha_objetivo, 'DD/MM/YYYY')
-      FROM objetivos o
-      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
-      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
-      WHERE a.id_paciente = p_id_paciente
-        AND pl.estado = 'vigente'
-      ORDER BY o.id_objetivo;
+  UPDATE pacientes SET estado = p_estado WHERE id_paciente = p_id_paciente;
 END;
 $$;
 
@@ -751,91 +483,6 @@ $$;
 -- =====================================================================
 -- Terapeutas
 -- =====================================================================
-
-CREATE PROCEDURE sp_obtenerterapeutas(
-   OUT p_terapeutas REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_terapeutas := 'cursor_terapeutas';
-
-    OPEN p_terapeutas FOR
-      SELECT t.id_terapeuta, t.nombres,
-             t.apellidos, t.cedula_profesional,
-             t.email, t.telefono,
-             ar.nombre, t.estado,
-             COUNT(a.id_asignacion), e.texto
-      FROM terapeutas t
-      INNER JOIN areas ar      ON ar.id_area = t.id_area
-      LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'
-      INNER JOIN estados_terapeuta e ON e.valor = t.estado
-      GROUP BY t.id_terapeuta, ar.nombre, e.texto
-      ORDER BY t.id_terapeuta;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentaterapeutas(
-   OUT p_total BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    SELECT COUNT(*) INTO p_total FROM terapeutas;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenerterapeuta(
-   IN p_id_terapeuta BIGINT,
-   OUT p_terapeuta REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_casos    BIGINT;
-    v_sesiones BIGINT;
-BEGIN
-    p_terapeuta := 'cursor_terapeuta';
-
-    SELECT COUNT(*) INTO v_casos FROM asignaciones
-     WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
-
-    SELECT COUNT(*) INTO v_sesiones
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE a.id_terapeuta = p_id_terapeuta AND s.estado = 'cerrada';
-
-    OPEN p_terapeuta FOR
-      SELECT t.id_terapeuta, t.nombres,
-             t.apellidos, t.cedula_profesional,
-             t.email, t.telefono,
-             t.id_area, ar.nombre,
-             t.estado, e.texto,
-             to_char(t.fecha_registro, 'DD/MM/YYYY'),
-             v_casos, v_sesiones,
-             u.usuario
-      FROM terapeutas t
-      INNER JOIN areas ar     ON ar.id_area = t.id_area
-      INNER JOIN estados_terapeuta e ON e.valor = t.estado
-      LEFT JOIN usuarios u    ON u.id_terapeuta = t.id_terapeuta
-      WHERE t.id_terapeuta = p_id_terapeuta;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenerareas(
-   OUT p_areas REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_areas := 'cursor_areas';
-
-    OPEN p_areas FOR
-      SELECT id_area, nombre
-      FROM areas
-      ORDER BY nombre;
-END;
-$$;
 
 -- Registra al terapeuta y, si se envia un usuario, su cuenta de acceso (misma transaccion)
 CREATE PROCEDURE sp_insertaterapeuta(
@@ -890,61 +537,33 @@ BEGIN
 END;
 $$;
 
--- Baja logica: no se permite si todavia lleva casos activos
-CREATE PROCEDURE sp_bajaterapeuta(
-   IN p_id_terapeuta BIGINT
+-- Baja logica (inactivo) o reactivacion (activo) de un terapeuta y de su cuenta.
+-- No se da de baja a quien todavia lleva casos activos.
+CREATE PROCEDURE sp_cambiaestadoterapeuta(
+   IN p_id_terapeuta BIGINT,
+   IN p_estado VARCHAR(20)
 )
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_casos BIGINT;
 BEGIN
-    SELECT COUNT(*) INTO v_casos FROM asignaciones
-     WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
+    IF p_estado = 'inactivo' THEN
+        SELECT COUNT(*) INTO v_casos FROM asignaciones
+         WHERE id_terapeuta = p_id_terapeuta AND estado = 'activa';
 
-    IF v_casos > 0 THEN
-        RAISE EXCEPTION 'El terapeuta tiene % casos activos; ciérralos o reasígnalos antes de darlo de baja', v_casos;
+        IF v_casos > 0 THEN
+            RAISE EXCEPTION 'El terapeuta tiene % casos activos; ciérralos o reasígnalos antes de darlo de baja', v_casos;
+        END IF;
+
+        UPDATE terapeutas SET estado = 'inactivo' WHERE id_terapeuta = p_id_terapeuta;
+        UPDATE usuarios SET activo = false WHERE id_terapeuta = p_id_terapeuta;
+    ELSIF p_estado = 'activo' THEN
+        UPDATE terapeutas SET estado = 'activo' WHERE id_terapeuta = p_id_terapeuta;
+        UPDATE usuarios SET activo = true WHERE id_terapeuta = p_id_terapeuta;
+    ELSE
+        RAISE EXCEPTION 'Estado no válido: %', p_estado;
     END IF;
-
-    UPDATE terapeutas SET estado = 'inactivo' WHERE id_terapeuta = p_id_terapeuta;
-    UPDATE usuarios SET activo = false WHERE id_terapeuta = p_id_terapeuta;
-END;
-$$;
-
-CREATE PROCEDURE sp_reactivaterapeuta(
-   IN p_id_terapeuta BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    UPDATE terapeutas SET estado = 'activo' WHERE id_terapeuta = p_id_terapeuta;
-    UPDATE usuarios SET activo = true WHERE id_terapeuta = p_id_terapeuta;
-END;
-$$;
-
--- Casos activos de un terapeuta, para su ficha
-CREATE PROCEDURE sp_casosterapeuta(
-   IN p_id_terapeuta BIGINT,
-   OUT p_casos REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_casos := 'cursor_casosterapeuta';
-
-    OPEN p_casos FOR
-      SELECT p.id_paciente, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             to_char(a.fecha_inicio, 'DD/MM/YYYY'), a.motivo,
-             COUNT(s.id_sesion),
-             to_char(MAX(s.fecha_hora), 'DD/MM/YYYY')
-      FROM asignaciones a
-      INNER JOIN pacientes p ON p.id_paciente = a.id_paciente
-      LEFT JOIN sesiones s   ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
-      WHERE a.id_terapeuta = p_id_terapeuta
-        AND a.estado = 'activa'
-      GROUP BY p.id_paciente, a.fecha_inicio, a.motivo
-      ORDER BY a.fecha_inicio DESC;
 END;
 $$;
 
@@ -952,109 +571,6 @@ $$;
 -- =====================================================================
 -- Casos (asignaciones terapeuta-paciente)
 -- =====================================================================
-
-CREATE PROCEDURE sp_casosactivos(
-   IN p_id_terapeuta BIGINT,
-   OUT p_asignaciones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_asignaciones := 'cursor_casosactivos';
-
-    OPEN p_asignaciones FOR
-      SELECT a.id_asignacion, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             to_char(a.fecha_inicio, 'DD/MM/YYYY'), to_char(a.fecha_fin, 'DD/MM/YYYY'),
-             a.motivo, a.estado,
-             p.id_paciente, e.texto
-      FROM asignaciones a
-      INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN estados_asignacion e ON e.valor = a.estado
-      WHERE a.estado = 'activa'
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY a.fecha_inicio DESC, a.id_asignacion;
-END;
-$$;
-
-CREATE PROCEDURE sp_casoscerrados(
-   IN p_id_terapeuta BIGINT,
-   OUT p_asignaciones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_asignaciones := 'cursor_casoscerrados';
-
-    OPEN p_asignaciones FOR
-      SELECT a.id_asignacion, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             to_char(a.fecha_inicio, 'DD/MM/YYYY'), to_char(a.fecha_fin, 'DD/MM/YYYY'),
-             a.motivo, a.estado,
-             p.id_paciente, e.texto
-      FROM asignaciones a
-      INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN estados_asignacion e ON e.valor = a.estado
-      WHERE a.estado <> 'activa'
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY a.estado, a.fecha_inicio DESC, a.id_asignacion;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentacasos(
-   IN p_id_terapeuta BIGINT,
-   OUT p_activos BIGINT,
-   OUT p_cerrados BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    SELECT COUNT(*) INTO p_activos FROM asignaciones
-     WHERE estado = 'activa' AND (p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta);
-    SELECT COUNT(*) INTO p_cerrados FROM asignaciones
-     WHERE estado <> 'activa' AND (p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta);
-END;
-$$;
-
-CREATE PROCEDURE sp_pacientessinasignacion(
-   OUT p_pacientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pacientes := 'cursor_sinasignacion';
-
-    OPEN p_pacientes FOR
-      SELECT p.id_paciente, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos
-      FROM pacientes p
-      LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
-      WHERE p.estado = 'activo'
-        AND a.id_asignacion IS NULL
-      ORDER BY p.id_paciente;
-END;
-$$;
-
-CREATE PROCEDURE sp_terapeutasactivos(
-   OUT p_terapeutas REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_terapeutas := 'cursor_terapeutasactivos';
-
-    OPEN p_terapeutas FOR
-      SELECT t.id_terapeuta, t.nombres || ' ' || t.apellidos, ar.nombre
-      FROM terapeutas t
-      INNER JOIN areas ar ON ar.id_area = t.id_area
-      WHERE t.estado = 'activo'
-      ORDER BY t.apellidos;
-END;
-$$;
 
 CREATE PROCEDURE sp_insertaasignacion(
    IN p_id_paciente BIGINT,
@@ -1134,103 +650,10 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE sp_asignacionesactivas(
-   IN p_id_terapeuta BIGINT,
-   OUT p_asignaciones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_asignaciones := 'cursor_activas';
-
-    OPEN p_asignaciones FOR
-      SELECT a.id_asignacion, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos
-      FROM asignaciones a
-      INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      WHERE a.estado = 'activa'
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY p.codigo_paciente;
-END;
-$$;
-
 
 -- =====================================================================
 -- Planes terapeuticos y objetivos
 -- =====================================================================
-
-CREATE PROCEDURE sp_obtenerplanes(
-   IN p_id_terapeuta BIGINT,
-   OUT p_planes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_planes := 'cursor_planes';
-
-    OPEN p_planes FOR
-      SELECT pl.id_plan, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             pl.objetivo_general, pl.enfoque,
-             pl.fecha_inicio, to_char(pl.fecha_revision, 'DD/MM/YYYY'),
-             pl.estado,
-             COUNT(o.id_objetivo),
-             p.id_paciente, e.texto,
-             pl.estado = 'vigente' AND pl.fecha_revision < CURRENT_DATE
-      FROM planes_terapeuticos pl
-      INNER JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-      INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN estados_plan e ON e.valor = pl.estado
-      LEFT JOIN objetivos o     ON o.id_plan = pl.id_plan
-      WHERE p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta
-      GROUP BY pl.id_plan, p.codigo_paciente, p.nombres, p.apellidos,
-               t.nombres, t.apellidos, p.id_paciente, e.texto
-      ORDER BY pl.estado DESC, pl.fecha_revision, pl.id_plan;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentaplanesvigentes(
-   IN p_id_terapeuta BIGINT,
-   OUT p_total BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    SELECT COUNT(*) INTO p_total
-      FROM planes_terapeuticos pl
-      INNER JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-     WHERE pl.estado = 'vigente'
-       AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta);
-END;
-$$;
-
-CREATE PROCEDURE sp_asignacionessinplan(
-   IN p_id_terapeuta BIGINT,
-   OUT p_asignaciones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_asignaciones := 'cursor_sinplan';
-
-    OPEN p_asignaciones FOR
-      SELECT a.id_asignacion, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos
-      FROM asignaciones a
-      INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-      LEFT JOIN planes_terapeuticos pl ON pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente'
-      WHERE a.estado = 'activa'
-        AND pl.id_plan IS NULL
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY p.codigo_paciente;
-END;
-$$;
 
 CREATE PROCEDURE sp_insertaplan(
    IN p_id_asignacion BIGINT,
@@ -1263,28 +686,6 @@ BEGIN
 
     INSERT INTO planes_terapeuticos (id_asignacion, objetivo_general, enfoque, fecha_revision)
     VALUES (p_id_asignacion, p_objetivo_general, p_enfoque, p_fecha_revision);
-END;
-$$;
-
-CREATE PROCEDURE sp_planesvigentes(
-   IN p_id_terapeuta BIGINT,
-   OUT p_planes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_planes := 'cursor_planesvigentes';
-
-    OPEN p_planes FOR
-      SELECT pl.id_plan, p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             pl.objetivo_general
-      FROM planes_terapeuticos pl
-      INNER JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-      INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
-      WHERE pl.estado = 'vigente'
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY p.codigo_paciente;
 END;
 $$;
 
@@ -1368,201 +769,8 @@ $$;
 
 
 -- =====================================================================
--- Agenda y sesiones
--- p_id_terapeuta: NULL = todos.  p_estado: NULL = todos los estados.
+-- Sesiones
 -- =====================================================================
-
--- Agenda: dias con sesiones de hoy en adelante
-CREATE PROCEDURE sp_diasproximos(
-   IN p_id_terapeuta BIGINT,
-   IN p_estado VARCHAR(20),
-   OUT p_dias REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_dias := 'cursor_diasproximos';
-
-    OPEN p_dias FOR
-      SELECT DISTINCT s.fecha_hora::DATE, s.fecha_hora::DATE = CURRENT_DATE,
-             d.nombre, to_char(s.fecha_hora, 'DD/MM/YYYY')
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      INNER JOIN dias_semana d  ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
-      WHERE s.fecha_hora >= CURRENT_DATE
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-        AND (p_estado IS NULL OR s.estado = p_estado)
-      ORDER BY s.fecha_hora::DATE;
-END;
-$$;
-
-CREATE PROCEDURE sp_agendaproximas(
-   IN p_id_terapeuta BIGINT,
-   IN p_estado VARCHAR(20),
-   OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_agendaproximas';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
-             p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             s.numero_sesion, m.texto,
-             s.estado, p.id_paciente,
-             s.fecha_hora::DATE, e.texto,
-             s.fecha_hora <= CURRENT_TIMESTAMP + INTERVAL '30 minutes'
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      WHERE s.fecha_hora >= CURRENT_DATE
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-        AND (p_estado IS NULL OR s.estado = p_estado)
-      ORDER BY s.fecha_hora, s.id_sesion;
-END;
-$$;
-
-CREATE PROCEDURE sp_cuentaagenda(
-   IN p_id_terapeuta BIGINT,
-   IN p_estado VARCHAR(20),
-   OUT p_total BIGINT
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    SELECT COUNT(*) INTO p_total
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-     WHERE s.fecha_hora >= CURRENT_DATE
-       AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-       AND (p_estado IS NULL OR s.estado = p_estado);
-END;
-$$;
-
--- Agenda: dias con sesiones de los ultimos 14 dias, del mas reciente al mas antiguo
-CREATE PROCEDURE sp_diaspasados(
-   IN p_id_terapeuta BIGINT,
-   IN p_estado VARCHAR(20),
-   OUT p_dias REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_dias := 'cursor_diaspasados';
-
-    OPEN p_dias FOR
-      SELECT DISTINCT s.fecha_hora::DATE, d.nombre, to_char(s.fecha_hora, 'DD/MM/YYYY')
-      FROM sesiones s
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      INNER JOIN dias_semana d  ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
-      WHERE s.fecha_hora >= CURRENT_DATE - 14
-        AND s.fecha_hora < CURRENT_DATE
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-        AND (p_estado IS NULL OR s.estado = p_estado)
-      ORDER BY s.fecha_hora::DATE DESC;
-END;
-$$;
-
-CREATE PROCEDURE sp_agendapasadas(
-   IN p_id_terapeuta BIGINT,
-   IN p_estado VARCHAR(20),
-   OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_agendapasadas';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
-             p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             s.numero_sesion, m.texto,
-             s.estado, p.id_paciente,
-             s.fecha_hora::DATE, e.texto,
-             s.estado IN ('programada', 'confirmada', 'en_curso')
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      WHERE s.fecha_hora >= CURRENT_DATE - 14
-        AND s.fecha_hora < CURRENT_DATE
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-        AND (p_estado IS NULL OR s.estado = p_estado)
-      ORDER BY s.fecha_hora, s.id_sesion;
-END;
-$$;
-
--- Las primeras 8 sesiones de los proximos 7 dias, para la pagina de inicio
-CREATE PROCEDURE sp_proximassesiones(
-   IN p_id_terapeuta BIGINT,
-   OUT p_sesiones REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesiones := 'cursor_proximas';
-
-    OPEN p_sesiones FOR
-      SELECT s.id_sesion, to_char(s.fecha_hora, 'HH24:MI'),
-             p.codigo_paciente,
-             p.nombres || ' ' || p.apellidos,
-             t.nombres || ' ' || t.apellidos,
-             m.texto, s.estado,
-             p.id_paciente,
-             s.fecha_hora::DATE = CURRENT_DATE,
-             d.nombre || ' ' || to_char(s.fecha_hora, 'DD/MM'),
-             e.texto
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      INNER JOIN dias_semana d    ON d.numero = EXTRACT(ISODOW FROM s.fecha_hora)
-      WHERE s.fecha_hora >= CURRENT_DATE
-        AND s.fecha_hora < CURRENT_DATE + 7
-        AND s.estado IN ('programada', 'confirmada', 'en_curso')
-        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
-      ORDER BY s.fecha_hora, s.id_sesion
-      LIMIT 8;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenermodalidades(
-   OUT p_modalidades REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_modalidades := 'cursor_modalidades';
-
-    OPEN p_modalidades FOR
-      SELECT valor, texto FROM modalidades ORDER BY texto;
-END;
-$$;
-
-CREATE PROCEDURE sp_obtenerestadossesion(
-   OUT p_estados REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_estados := 'cursor_estadossesion';
-
-    OPEN p_estados FOR
-      SELECT valor, texto FROM estados_sesion ORDER BY texto;
-END;
-$$;
 
 -- Programa una sesion: el caso debe estar activo, la fecha en el futuro y
 -- el terapeuta no puede tener otra sesion a la misma hora
@@ -1661,34 +869,6 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE sp_obtenersesion(
-   IN p_id_sesion BIGINT,
-   OUT p_sesion REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_sesion := 'cursor_sesion';
-
-    OPEN p_sesion FOR
-      SELECT s.id_sesion, s.numero_sesion,
-             to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI'),
-             to_char(s.fecha_hora, 'YYYY-MM-DD"T"HH24:MI'),
-             s.duracion_min, s.modalidad, m.texto,
-             s.motivo, s.observaciones, s.proxima_accion,
-             s.estado, e.texto, s.estado <> 'cerrada',
-             p.id_paciente, p.nombres || ' ' || p.apellidos, p.codigo_paciente,
-             t.nombres || ' ' || t.apellidos, a.id_terapeuta
-      FROM sesiones s
-      INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
-      INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
-      INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
-      INNER JOIN modalidades m    ON m.valor = s.modalidad
-      INNER JOIN estados_sesion e ON e.valor = s.estado
-      WHERE s.id_sesion = p_id_sesion;
-END;
-$$;
-
 CREATE PROCEDURE sp_actualizasesion(
    IN p_id_sesion BIGINT,
    IN p_fecha_hora TIMESTAMP,
@@ -1737,66 +917,6 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE sp_historialsesion(
-   IN p_id_sesion BIGINT,
-   OUT p_historial REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_historial := 'cursor_historial';
-
-    OPEN p_historial FOR
-      SELECT to_char(h.fecha, 'DD/MM/YYYY HH24:MI'),
-             ea.texto, en.texto, u.usuario
-      FROM historial_estados_sesion h
-      INNER JOIN estados_sesion ea ON ea.valor = h.estado_anterior
-      INNER JOIN estados_sesion en ON en.valor = h.estado_nuevo
-      LEFT JOIN usuarios u         ON u.id_usuario = h.id_usuario
-      WHERE h.id_sesion = p_id_sesion
-      ORDER BY h.fecha DESC, h.id_historial DESC;
-END;
-$$;
-
--- Objetivos del plan vigente del caso de la sesion, para ligarles una actividad
-CREATE PROCEDURE sp_objetivossesion(
-   IN p_id_sesion BIGINT,
-   OUT p_objetivos REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_objetivos := 'cursor_objetivossesion';
-
-    OPEN p_objetivos FOR
-      SELECT o.id_objetivo, o.descripcion
-      FROM sesiones s
-      INNER JOIN planes_terapeuticos pl ON pl.id_asignacion = s.id_asignacion
-      INNER JOIN objetivos o            ON o.id_plan = pl.id_plan
-      WHERE s.id_sesion = p_id_sesion
-        AND pl.estado = 'vigente'
-      ORDER BY o.id_objetivo;
-END;
-$$;
-
-CREATE PROCEDURE sp_actividadessesion(
-   IN p_id_sesion BIGINT,
-   OUT p_actividades REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_actividades := 'cursor_actividades';
-
-    OPEN p_actividades FOR
-      SELECT ac.id_actividad, ac.descripcion, o.descripcion
-      FROM actividades_sesion ac
-      LEFT JOIN objetivos o ON o.id_objetivo = ac.id_objetivo
-      WHERE ac.id_sesion = p_id_sesion
-      ORDER BY ac.id_actividad;
-END;
-$$;
-
 -- El objetivo (si se elige) debe ser del plan del mismo caso que la sesion
 CREATE PROCEDURE sp_insertaactividad(
    IN p_id_sesion BIGINT,
@@ -1836,30 +956,6 @@ $$;
 -- =====================================================================
 -- Acuerdos
 -- =====================================================================
-
-CREATE PROCEDURE sp_acuerdospaciente(
-    IN p_id_paciente BIGINT,
-    OUT p_acuerdos REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_acuerdos := 'cursor_acuerdos';
-
-    OPEN p_acuerdos FOR
-      SELECT ac.id_acuerdo, ac.descripcion,
-             s.numero_sesion, to_char(ac.fecha_limite, 'DD/MM/YYYY'),
-             ac.estado,
-             ac.estado = 'pendiente' AND ac.fecha_limite < CURRENT_DATE,
-             e.texto
-      FROM acuerdos ac
-      INNER JOIN sesiones s     ON s.id_sesion = ac.id_sesion
-      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-      INNER JOIN estados_acuerdo e ON e.valor = ac.estado
-      WHERE a.id_paciente = p_id_paciente
-      ORDER BY ac.estado DESC, ac.fecha_limite, ac.id_acuerdo;
-END;
-$$;
 
 CREATE PROCEDURE sp_insertaacuerdo(
    IN p_id_sesion BIGINT,
@@ -1908,205 +1004,11 @@ $$;
 
 
 -- =====================================================================
--- Pendientes: una vista por tipo, y un SP que lee cada vista
+-- Pagina de inicio
 -- =====================================================================
-CREATE VIEW v_pend_sesiones AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         'Sesión ' || s.numero_sesion || ' (' || e.texto || ')' AS detalle,
-         s.fecha_hora::DATE AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta, s.id_sesion
-  FROM sesiones s
-  INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-  INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-  INNER JOIN estados_sesion e ON e.valor = s.estado
-  WHERE a.estado = 'activa'
-    AND s.fecha_hora < CURRENT_DATE
-    AND s.estado IN ('programada', 'confirmada', 'en_curso');
-
-CREATE VIEW v_pend_sinsesion AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         CURRENT_DATE - MAX(s.fecha_hora)::DATE AS dias,
-         MAX(s.fecha_hora)::DATE AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta
-  FROM asignaciones a
-  INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-  LEFT JOIN sesiones s    ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
-  WHERE a.estado = 'activa'
-    AND a.fecha_inicio < CURRENT_DATE - 30
-  GROUP BY p.codigo_paciente, t.nombres, t.apellidos, p.id_paciente, p.nombres, p.apellidos, t.id_terapeuta
-  HAVING MAX(s.fecha_hora) IS NULL OR MAX(s.fecha_hora) < CURRENT_DATE - 30;
-
-CREATE VIEW v_pend_acuerdos AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         ac.descripcion AS detalle,
-         ac.fecha_limite AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta
-  FROM acuerdos ac
-  INNER JOIN sesiones s     ON s.id_sesion = ac.id_sesion
-  INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
-  INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-  WHERE a.estado = 'activa'
-    AND ac.estado = 'pendiente'
-    AND ac.fecha_limite < CURRENT_DATE;
-
-CREATE VIEW v_pend_sinplan AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         'Asignado desde ' || to_char(a.fecha_inicio, 'DD/MM/YYYY') AS detalle,
-         a.fecha_inicio AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta
-  FROM asignaciones a
-  INNER JOIN pacientes p  ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t ON t.id_terapeuta = a.id_terapeuta
-  LEFT JOIN planes_terapeuticos pl ON pl.id_asignacion = a.id_asignacion AND pl.estado = 'vigente'
-  WHERE a.estado = 'activa'
-    AND a.fecha_inicio < CURRENT_DATE - 14
-    AND pl.id_plan IS NULL;
-
-CREATE VIEW v_pend_planes AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         'Revisión programada para ' || to_char(pl.fecha_revision, 'DD/MM/YYYY') AS detalle,
-         pl.fecha_revision AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta
-  FROM planes_terapeuticos pl
-  INNER JOIN asignaciones a ON a.id_asignacion = pl.id_asignacion
-  INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
-  WHERE pl.estado = 'vigente'
-    AND pl.fecha_revision < CURRENT_DATE;
-
-CREATE VIEW v_pend_objetivos AS
-  SELECT p.codigo_paciente,
-         t.nombres || ' ' || t.apellidos AS terapeuta,
-         o.descripcion || ' (' ||
-           fn_porcentaje_avance(o.valor_inicial, o.valor_meta, o.valor_actual) || ' %)' AS detalle,
-         o.fecha_objetivo AS fecha, p.id_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         t.id_terapeuta
-  FROM objetivos o
-  INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
-  INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
-  INNER JOIN pacientes p            ON p.id_paciente = a.id_paciente
-  INNER JOIN terapeutas t           ON t.id_terapeuta = a.id_terapeuta
-  WHERE pl.estado = 'vigente'
-    AND o.fecha_objetivo < CURRENT_DATE
-    AND o.estado IN ('pendiente', 'en_progreso');
-
-CREATE PROCEDURE sp_pendsesiones(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendsesiones';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente, id_sesion
-      FROM v_pend_sesiones
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente, detalle;
-END;
-$$;
-
-CREATE PROCEDURE sp_pendsinsesion(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendsinsesion';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, dias, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
-      FROM v_pend_sinsesion
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente;
-END;
-$$;
-
-CREATE PROCEDURE sp_pendacuerdos(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendacuerdos';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
-      FROM v_pend_acuerdos
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente, detalle;
-END;
-$$;
-
-CREATE PROCEDURE sp_pendsinplan(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendsinplan';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
-      FROM v_pend_sinplan
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente, detalle;
-END;
-$$;
-
-CREATE PROCEDURE sp_pendplanes(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendplanes';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
-      FROM v_pend_planes
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente, detalle;
-END;
-$$;
-
-CREATE PROCEDURE sp_pendobjetivos(
-   IN p_id_terapeuta BIGINT,
-   OUT p_pendientes REFCURSOR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    p_pendientes := 'cursor_pendobjetivos';
-
-    OPEN p_pendientes FOR
-      SELECT codigo_paciente, terapeuta, detalle, to_char(fecha, 'DD/MM/YYYY'), id_paciente, paciente
-      FROM v_pend_objetivos
-      WHERE p_id_terapeuta IS NULL OR id_terapeuta = p_id_terapeuta
-      ORDER BY fecha, id_paciente, detalle;
-END;
-$$;
 
 -- Indicadores de la pagina de inicio y cuantos pendientes hay de cada tipo
+-- (lee las vistas v_pend_* de 05_vistas.sql)
 -- p_clinico: false para recepcion, que no ve acuerdos ni objetivos (informacion clinica)
 CREATE PROCEDURE sp_resumeninicio(
    IN p_id_terapeuta BIGINT,

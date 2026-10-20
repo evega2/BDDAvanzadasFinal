@@ -17,6 +17,9 @@ alma.env
 .vscode/
 .idea/
 
+#AI
+.claude/
+
 # Sistema operativo
 Thumbs.db
 desktop.ini

@@ -366,37 +366,36 @@ def principal():
   cur.execute("FETCH ALL FROM cursor_inicio")
   Resumen = cur.fetchone()
 
-  cur.execute("CALL sp_proximassesiones(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_proximas")
+  # Las primeras 8 sesiones por atender de los proximos 7 dias.
+  # id_terapeuta = COALESCE(%s, id_terapeuta): con NULL (todos) la condicion siempre es verdadera
+  cur.execute("""SELECT id_sesion, hora, codigo_paciente, paciente, terapeuta, modalidad, estado,
+                        id_paciente, es_hoy, dia_corto, estado_texto
+                 FROM v_agenda
+                 WHERE esta_semana AND por_atender AND id_terapeuta = COALESCE(%s, id_terapeuta)
+                 LIMIT 8""", (terapeuta,))
   Proximas = cur.fetchall()
 
-  # Un SP por cada tipo de pendiente
-  cur.execute("CALL sp_pendsesiones(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendsesiones")
+  # Una vista por cada tipo de pendiente
+  cur.execute("SELECT * FROM v_pend_sesiones WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
   PendSesiones = cur.fetchall()
 
-  cur.execute("CALL sp_pendsinsesion(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendsinsesion")
+  cur.execute("SELECT * FROM v_pend_sinsesion WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
   PendSinSesion = cur.fetchall()
 
   PendAcuerdos = []
   if clinico:
-    cur.execute("CALL sp_pendacuerdos(%s, NULL)", (terapeuta,))
-    cur.execute("FETCH ALL FROM cursor_pendacuerdos")
+    cur.execute("SELECT * FROM v_pend_acuerdos WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
     PendAcuerdos = cur.fetchall()
 
-  cur.execute("CALL sp_pendsinplan(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendsinplan")
+  cur.execute("SELECT * FROM v_pend_sinplan WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
   PendSinPlan = cur.fetchall()
 
-  cur.execute("CALL sp_pendplanes(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_pendplanes")
+  cur.execute("SELECT * FROM v_pend_planes WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
   PendPlanes = cur.fetchall()
 
   PendObjetivos = []
   if clinico:
-    cur.execute("CALL sp_pendobjetivos(%s, NULL)", (terapeuta,))
-    cur.execute("FETCH ALL FROM cursor_pendobjetivos")
+    cur.execute("SELECT * FROM v_pend_objetivos WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
     PendObjetivos = cur.fetchall()
 
   cur.close()
@@ -429,8 +428,11 @@ def pacientes():
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
-  # Total de pacientes con el parametro OUT del SP
-  cur.execute("CALL sp_cuentapacientes(%s, NULL)", (filtro_terapeuta(),))
+  # Total sin filtros: todos los pacientes, o los casos activos del terapeuta
+  if filtro_terapeuta() is None:
+    cur.execute("SELECT COUNT(*) FROM pacientes")
+  else:
+    cur.execute("SELECT COUNT(*) FROM v_casos WHERE estado = 'activa' AND id_terapeuta = %s", (filtro_terapeuta(),))
   Total = cur.fetchone()
 
   cur.close()
@@ -492,8 +494,9 @@ def editar(id_paciente):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerpaciente(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_paciente")
+  cur.execute("""SELECT id_paciente, nombres, apellidos, fecha_nacimiento, genero, email, telefono,
+                        direccion, contacto_emergencia, telefono_emergencia, estado, codigo_paciente
+                 FROM pacientes WHERE id_paciente = %s""", (id_paciente,))
   Paciente = cur.fetchone()
 
   cur.close()
@@ -540,7 +543,7 @@ def baja_paciente(id_paciente):
   acceso = revisar_acceso(['administrador', 'recepcion'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_bajapaciente(%s)", (id_paciente,), 'Paciente dado de baja.')
+  ejecutar("CALL sp_cambiaestadopaciente(%s, 'inactivo')", (id_paciente,), 'Paciente dado de baja.')
   return redirect(url_for('pacientes'))
 
 
@@ -549,7 +552,7 @@ def reactivar_paciente(id_paciente):
   acceso = revisar_acceso(['administrador', 'recepcion'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_reactivapaciente(%s)", (id_paciente,), 'Paciente reactivado.')
+  ejecutar("CALL sp_cambiaestadopaciente(%s, 'activo')", (id_paciente,), 'Paciente reactivado.')
   return redirect(url_for('pacientes'))
 
 
@@ -567,8 +570,7 @@ def expediente(id_paciente):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_resumenpaciente(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_resumen")
+  cur.execute("SELECT * FROM v_resumen_paciente WHERE id_paciente = %s", (id_paciente,))
   Resumen = cur.fetchone()
 
   if Resumen is None:
@@ -576,26 +578,22 @@ def expediente(id_paciente):
     conexion.close()
     return no_encontrado()
 
-  cur.execute("CALL sp_objetivospaciente(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_objetivos")
+  cur.execute("SELECT * FROM v_objetivos_paciente WHERE id_paciente = %s", (id_paciente,))
   Objetivos = cur.fetchall()
 
-  # las 10 sesiones mas recientes y, aparte, las anteriores
-  cur.execute("CALL sp_sesionespaciente(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_sesionespaciente")
-  Sesiones = cur.fetchall()
-
-  cur.execute("CALL sp_sesionesanteriores(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_sesionesanteriores")
-  Anteriores = cur.fetchall()
+  # todas las sesiones, de la mas reciente a la mas antigua:
+  # las primeras 10 se muestran y el resto queda en "sesiones anteriores"
+  cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s", (id_paciente,))
+  Todas = cur.fetchall()
+  Sesiones = Todas[:10]
+  Anteriores = Todas[10:]
 
   # sesiones cerradas para el formulario de acuerdos
-  cur.execute("CALL sp_sesionescerradas(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_sesionescerradas")
+  cur.execute("""SELECT id_sesion, numero_sesion, dia FROM v_sesiones_paciente
+                 WHERE id_paciente = %s AND estado = 'cerrada'""", (id_paciente,))
   Cerradas = cur.fetchall()
 
-  cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (id_paciente,))
-  cur.execute("FETCH ALL FROM cursor_acuerdos")
+  cur.execute("SELECT * FROM v_acuerdos_paciente WHERE id_paciente = %s", (id_paciente,))
   Acuerdos = cur.fetchall()
 
   cur.close()
@@ -673,12 +671,9 @@ def terapeutas():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerterapeutas(NULL)")
-  cur.execute("FETCH ALL FROM cursor_terapeutas")
+  cur.execute("SELECT * FROM v_terapeutas")
   Terapeutas = cur.fetchall()
-
-  cur.execute("CALL sp_cuentaterapeutas(NULL)")
-  Total = cur.fetchone()
+  Total = (len(Terapeutas),)
 
   cur.close()
   conexion.close()
@@ -695,12 +690,10 @@ def terapeuta(id_terapeuta):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerterapeuta(%s, NULL)", (id_terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_terapeuta")
+  cur.execute("SELECT * FROM v_terapeuta_ficha WHERE id_terapeuta = %s", (id_terapeuta,))
   Terapeuta = cur.fetchone()
 
-  cur.execute("CALL sp_casosterapeuta(%s, NULL)", (id_terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_casosterapeuta")
+  cur.execute("SELECT * FROM v_casos_terapeuta WHERE id_terapeuta = %s", (id_terapeuta,))
   Casos = cur.fetchall()
 
   cur.close()
@@ -714,8 +707,7 @@ def terapeuta(id_terapeuta):
 def obtener_areas():
   conexion = conectar()
   cur = conexion.cursor()
-  cur.execute("CALL sp_obtenerareas(NULL)")
-  cur.execute("FETCH ALL FROM cursor_areas")
+  cur.execute("SELECT id_area, nombre FROM areas ORDER BY nombre")
   Areas = cur.fetchall()
   cur.close()
   conexion.close()
@@ -785,8 +777,7 @@ def editar_terapeuta(id_terapeuta):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerterapeuta(%s, NULL)", (id_terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_terapeuta")
+  cur.execute("SELECT * FROM v_terapeuta_ficha WHERE id_terapeuta = %s", (id_terapeuta,))
   Terapeuta = cur.fetchone()
 
   cur.close()
@@ -823,7 +814,8 @@ def baja_terapeuta(id_terapeuta):
   acceso = revisar_acceso(['administrador'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_bajaterapeuta(%s)", (id_terapeuta,), 'Terapeuta dado de baja; su usuario quedó desactivado.')
+  ejecutar("CALL sp_cambiaestadoterapeuta(%s, 'inactivo')", (id_terapeuta,),
+           'Terapeuta dado de baja; su usuario quedó desactivado.')
   return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
 
@@ -832,7 +824,7 @@ def reactivar_terapeuta(id_terapeuta):
   acceso = revisar_acceso(['administrador'])
   if acceso:
     return acceso
-  ejecutar("CALL sp_reactivaterapeuta(%s)", (id_terapeuta,), 'Terapeuta reactivado.')
+  ejecutar("CALL sp_cambiaestadoterapeuta(%s, 'activo')", (id_terapeuta,), 'Terapeuta reactivado.')
   return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
 
@@ -848,17 +840,15 @@ def asignaciones():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_casosactivos(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_casosactivos")
+  cur.execute("""SELECT * FROM v_casos
+                 WHERE estado = 'activa' AND id_terapeuta = COALESCE(%s, id_terapeuta)""", (terapeuta,))
   Activos = cur.fetchall()
 
-  cur.execute("CALL sp_casoscerrados(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_casoscerrados")
+  cur.execute("""SELECT * FROM v_casos
+                 WHERE estado <> 'activa' AND id_terapeuta = COALESCE(%s, id_terapeuta)""", (terapeuta,))
   Cerrados = cur.fetchall()
 
-  # sp_cuentacasos devuelve dos parametros OUT: activos y cerrados
-  cur.execute("CALL sp_cuentacasos(%s, NULL, NULL)", (terapeuta,))
-  Total = cur.fetchone()
+  Total = (len(Activos), len(Cerrados))
 
   cur.close()
   conexion.close()
@@ -875,12 +865,11 @@ def insertar_asignacion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_pacientessinasignacion(NULL)")
-  cur.execute("FETCH ALL FROM cursor_sinasignacion")
+  cur.execute("SELECT * FROM v_pacientes_sin_caso")
   Pacientes = cur.fetchall()
 
-  cur.execute("CALL sp_terapeutasactivos(NULL)")
-  cur.execute("FETCH ALL FROM cursor_terapeutasactivos")
+  cur.execute("""SELECT id_terapeuta, nombre_completo, area FROM v_terapeutas
+                 WHERE estado = 'activo' ORDER BY apellidos""")
   Terapeutas = cur.fetchall()
 
   cur.close()
@@ -925,12 +914,15 @@ def planes():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerplanes(%s, NULL)", (terapeuta,))
-  cur.execute("FETCH ALL FROM cursor_planes")
+  cur.execute("SELECT * FROM v_planes WHERE id_terapeuta = COALESCE(%s, id_terapeuta)", (terapeuta,))
   Planes = cur.fetchall()
 
-  cur.execute("CALL sp_cuentaplanesvigentes(%s, NULL)", (terapeuta,))
-  Total = cur.fetchone()
+  # cuantos planes estan vigentes (columna 8 = estado)
+  vigentes = 0
+  for plan in Planes:
+    if plan[8] == 'vigente':
+      vigentes = vigentes + 1
+  Total = (vigentes,)
 
   cur.close()
   conexion.close()
@@ -946,8 +938,10 @@ def insertar_plan():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_asignacionessinplan(%s, NULL)", (filtro_terapeuta(),))
-  cur.execute("FETCH ALL FROM cursor_sinplan")
+  # casos activos que todavia no tienen plan vigente
+  cur.execute("""SELECT id_asignacion, codigo_paciente, paciente, terapeuta FROM v_casos
+                 WHERE estado = 'activa' AND NOT tiene_plan AND id_terapeuta = COALESCE(%s, id_terapeuta)
+                 ORDER BY codigo_paciente""", (filtro_terapeuta(),))
   Asignaciones = cur.fetchall()
 
   cur.close()
@@ -989,8 +983,9 @@ def insertar_objetivo():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_planesvigentes(%s, NULL)", (filtro_terapeuta(),))
-  cur.execute("FETCH ALL FROM cursor_planesvigentes")
+  cur.execute("""SELECT id_plan, codigo_paciente, paciente, objetivo_general FROM v_planes
+                 WHERE estado = 'vigente' AND id_terapeuta = COALESCE(%s, id_terapeuta)
+                 ORDER BY codigo_paciente""", (filtro_terapeuta(),))
   Planes = cur.fetchall()
 
   cur.close()
@@ -1044,34 +1039,44 @@ def sesiones():
   conexion = conectar()
   cur = conexion.cursor()
 
-  # Proximas: los dias y las sesiones de hoy en adelante
-  cur.execute("CALL sp_diasproximos(%s, %s, NULL)", (terapeuta, estado))
-  cur.execute("FETCH ALL FROM cursor_diasproximos")
+  # Proximas: los dias y las sesiones de hoy en adelante.
+  # COALESCE(%s, columna): si el filtro viene vacio (NULL), no filtra.
+  cur.execute("""SELECT DISTINCT fecha, es_hoy, dia, fecha_texto FROM v_agenda
+                 WHERE periodo = 'proxima'
+                   AND id_terapeuta = COALESCE(%s, id_terapeuta) AND estado = COALESCE(%s, estado)
+                 ORDER BY fecha""", (terapeuta, estado))
   DiasProximos = cur.fetchall()
 
-  cur.execute("CALL sp_agendaproximas(%s, %s, NULL)", (terapeuta, estado))
-  cur.execute("FETCH ALL FROM cursor_agendaproximas")
+  cur.execute("""SELECT id_sesion, hora, codigo_paciente, paciente, terapeuta, numero_sesion, modalidad,
+                        estado, id_paciente, fecha, estado_texto, ya_empezo
+                 FROM v_agenda
+                 WHERE periodo = 'proxima'
+                   AND id_terapeuta = COALESCE(%s, id_terapeuta) AND estado = COALESCE(%s, estado)""",
+              (terapeuta, estado))
   Proximas = cur.fetchall()
+  Total = (len(Proximas),)
 
-  cur.execute("CALL sp_cuentaagenda(%s, %s, NULL)", (terapeuta, estado))
-  Total = cur.fetchone()
-
-  # Ultimos 14 dias
-  cur.execute("CALL sp_diaspasados(%s, %s, NULL)", (terapeuta, estado))
-  cur.execute("FETCH ALL FROM cursor_diaspasados")
+  # Ultimos 14 dias (los dias del mas reciente al mas antiguo)
+  cur.execute("""SELECT DISTINCT fecha, dia, fecha_texto FROM v_agenda
+                 WHERE periodo = 'pasada'
+                   AND id_terapeuta = COALESCE(%s, id_terapeuta) AND estado = COALESCE(%s, estado)
+                 ORDER BY fecha DESC""", (terapeuta, estado))
   DiasPasados = cur.fetchall()
 
-  cur.execute("CALL sp_agendapasadas(%s, %s, NULL)", (terapeuta, estado))
-  cur.execute("FETCH ALL FROM cursor_agendapasadas")
+  cur.execute("""SELECT id_sesion, hora, codigo_paciente, paciente, terapeuta, numero_sesion, modalidad,
+                        estado, id_paciente, fecha, estado_texto, por_atender
+                 FROM v_agenda
+                 WHERE periodo = 'pasada'
+                   AND id_terapeuta = COALESCE(%s, id_terapeuta) AND estado = COALESCE(%s, estado)""",
+              (terapeuta, estado))
   Pasadas = cur.fetchall()
 
   # listas para los filtros
-  cur.execute("CALL sp_terapeutasactivos(NULL)")
-  cur.execute("FETCH ALL FROM cursor_terapeutasactivos")
+  cur.execute("""SELECT id_terapeuta, nombre_completo, area FROM v_terapeutas
+                 WHERE estado = 'activo' ORDER BY apellidos""")
   Terapeutas = cur.fetchall()
 
-  cur.execute("CALL sp_obtenerestadossesion(NULL)")
-  cur.execute("FETCH ALL FROM cursor_estadossesion")
+  cur.execute("SELECT valor, texto FROM estados_sesion ORDER BY texto")
   Estados = cur.fetchall()
 
   cur.close()
@@ -1088,8 +1093,7 @@ def sesiones():
 def obtener_modalidades():
   conexion = conectar()
   cur = conexion.cursor()
-  cur.execute("CALL sp_obtenermodalidades(NULL)")
-  cur.execute("FETCH ALL FROM cursor_modalidades")
+  cur.execute("SELECT valor, texto FROM modalidades ORDER BY texto")
   Modalidades = cur.fetchall()
   cur.close()
   conexion.close()
@@ -1104,8 +1108,9 @@ def insertar_sesion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_asignacionesactivas(%s, NULL)", (filtro_terapeuta(),))
-  cur.execute("FETCH ALL FROM cursor_activas")
+  cur.execute("""SELECT id_asignacion, codigo_paciente, paciente, terapeuta FROM v_casos
+                 WHERE estado = 'activa' AND id_terapeuta = COALESCE(%s, id_terapeuta)
+                 ORDER BY codigo_paciente""", (filtro_terapeuta(),))
   Asignaciones = cur.fetchall()
 
   cur.close()
@@ -1147,8 +1152,7 @@ def registra_sesion():
 def obtener_sesion(id_sesion):
   conexion = conectar()
   cur = conexion.cursor()
-  cur.execute("CALL sp_obtenersesion(%s, NULL)", (id_sesion,))
-  cur.execute("FETCH ALL FROM cursor_sesion")
+  cur.execute("SELECT * FROM v_sesion WHERE id_sesion = %s", (id_sesion,))
   Sesion = cur.fetchone()
   cur.close()
   conexion.close()
@@ -1202,21 +1206,19 @@ def sesion(id_sesion):
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_actividadessesion(%s, NULL)", (id_sesion,))
-  cur.execute("FETCH ALL FROM cursor_actividades")
+  cur.execute("SELECT * FROM v_actividades_sesion WHERE id_sesion = %s", (id_sesion,))
   Actividades = cur.fetchall()
 
   # objetivos del plan del paciente, para ligarles una actividad
-  cur.execute("CALL sp_objetivossesion(%s, NULL)", (id_sesion,))
-  cur.execute("FETCH ALL FROM cursor_objetivossesion")
+  # (Sesion[18] es el caso al que pertenece la sesion)
+  cur.execute("SELECT id_objetivo, descripcion FROM v_objetivos_paciente WHERE id_asignacion = %s",
+              (Sesion[18],))
   Objetivos = cur.fetchall()
 
-  cur.execute("CALL sp_historialsesion(%s, NULL)", (id_sesion,))
-  cur.execute("FETCH ALL FROM cursor_historial")
+  cur.execute("SELECT * FROM v_historial_sesion WHERE id_sesion = %s", (id_sesion,))
   Historial = cur.fetchall()
 
-  cur.execute("CALL sp_obtenerestadossesion(NULL)")
-  cur.execute("FETCH ALL FROM cursor_estadossesion")
+  cur.execute("SELECT valor, texto FROM estados_sesion ORDER BY texto")
   Estados = cur.fetchall()
 
   cur.close()
@@ -1279,12 +1281,9 @@ def usuarios():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerusuarios(NULL)")
-  cur.execute("FETCH ALL FROM cursor_usuarios")
+  cur.execute("SELECT * FROM v_usuarios")
   Usuarios = cur.fetchall()
-
-  cur.execute("CALL sp_cuentausuarios(NULL)")
-  Total = cur.fetchone()
+  Total = (len(Usuarios),)
 
   cur.close()
   conexion.close()
@@ -1328,8 +1327,7 @@ def bitacora():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerbitacora(NULL)")
-  cur.execute("FETCH ALL FROM cursor_bitacora")
+  cur.execute("SELECT * FROM v_bitacora LIMIT 200")
   Registros = cur.fetchall()
 
   cur.close()

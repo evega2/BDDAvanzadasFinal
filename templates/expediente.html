@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ Resumen[2] }} · ALMA</title>
+  <title>{{ Paciente[1] }} {{ Paciente[2] }} · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
 </head>
@@ -11,28 +11,18 @@
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
-    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones">Agenda</a></li>
     <li><a href="/pacientes" class="activo">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
-    <li><a href="/planes">Planes</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas">Terapeutas</a></li>
     {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
-    <li><a href="/consultas">Consultas</a></li>
-    <li><a href="/bitacora">Bitácora</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' %}
-    <li><a href="/usuarios">Usuarios</a></li>
+    <li><a href="/consultas">Consultas</a></li>
     {% endif %}
   </ul>
   <div class="cuenta">
-    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="usuario">{{ session['usuario'] }}</span>
     <span class="rol">{{ session['rol'] }}</span>
     <form action="/logout" method="POST" class="en-linea">
       <button type="submit" class="chico salir">Salir</button>
@@ -51,153 +41,39 @@
 <div class="contenido">
 <div class="encabezado">
   <div>
-    <p class="migas"><a href="/pacientes">Pacientes</a> / {{ Resumen[1] }}</p>
-    <h1>{{ Resumen[2] }} <span class="insignia {{ Resumen[4] }}">{{ Resumen[13] }}</span></h1>
-    <p class="subtitulo">{{ Resumen[3] }} años · {% if Resumen[5] %}Atiende {{ Resumen[5] }}{% else %}Sin terapeuta asignado{% endif %}</p>
+    <p class="migas"><a href="/pacientes">Pacientes</a> / {{ Paciente[11] }}</p>
+    <h1>{{ Paciente[1] }} {{ Paciente[2] }} <span class="insignia {{ Paciente[10] }}">{{ Paciente[14] }}</span></h1>
+    <p class="subtitulo">{{ Paciente[15] }} años · {% if Paciente[13] %}Atiende {{ Paciente[13] }}{% else %}Sin terapeuta asignado{% endif %}</p>
   </div>
-  {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
+  {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') and Paciente[10] == 'activo' %}
   <div class="acciones">
-    <a class="boton secundario" href="/editar/{{ Resumen[0] }}">Editar datos</a>
+    <a class="boton secundario" href="/editar/{{ Paciente[0] }}">Editar datos</a>
   </div>
   {% endif %}
 </div>
 
-<div class="tarjetas">
-  <div class="tarjeta">
-    <span class="cifra">{{ Resumen[7] or 0 }}</span>
-    <span class="etiqueta">Sesiones asistidas</span>
-    <span class="detalle">{{ Resumen[8] or 0 }} faltas · {{ Resumen[9] or 0 }} canceladas</span>
-  </div>
-  <div class="tarjeta">
-    <span class="cifra">{% if Resumen[12] != None %}{{ Resumen[12] }} %{% else %}-{% endif %}</span>
-    <span class="etiqueta">Adherencia</span>
-    <span class="detalle">Asistidas / programadas</span>
-  </div>
-  <div class="tarjeta">
-    <span class="cifra chica">{% if Resumen[10] %}{{ Resumen[10] }}{% else %}-{% endif %}</span>
-    <span class="etiqueta">Última sesión</span>
-  </div>
-  <div class="tarjeta">
-    <span class="cifra chica">{% if Resumen[11] %}{{ Resumen[11] }}{% else %}-{% endif %}</span>
-    <span class="etiqueta">Próxima sesión</span>
-    {% if not Resumen[11] and Resumen[5] %}<span class="detalle"><a href="/insertar_sesion">Programar</a></span>{% endif %}
-  </div>
-</div>
-
-{% if session['rol'] != 'recepcion' %}
+<div class="columnas">
 <section class="panel">
-  <div class="panel-titulo"><h2>Objetivos del plan</h2></div>
-  {% if Resumen[15] == 0 %}
-  <p class="vacio">No tiene un plan vigente con objetivos. <a href="/insertar_plan">Crear plan</a></p>
-  {% else %}
-  <table class="lista">
-    <tr>
-      <th>Objetivo</th>
-      <th>Inicial → Meta</th>
-      <th>Actual</th>
-      <th>Avance</th>
-      <th>Fecha objetivo</th>
-      <th>Nueva medición</th>
-    </tr>
-    {% for objetivo in Objetivos %}
-    <tr>
-      <td>{{ objetivo[1] }}<br><span class="nota">{{ objetivo[2] }}</span></td>
-      <td class="sin-salto">{{ objetivo[3] }} → {{ objetivo[4] }}</td>
-      <td>{% if objetivo[5] != None %}{{ objetivo[5] }}{% else %}-{% endif %}</td>
-      <td class="sin-salto">
-        <div class="barra"><div class="relleno" style="width: {{ objetivo[6] }}%"></div></div>
-        {{ objetivo[6] }} %
-        {% if objetivo[7] == 'logrado' %}<span class="insignia logrado">Logrado</span>{% endif %}
-      </td>
-      <td class="sin-salto">{% if objetivo[8] %}{{ objetivo[8] }}{% endif %}</td>
-      <td>
-        {% if objetivo[7] != 'logrado' and objetivo[7] != 'descartado' %}
-        <form action="/avance_objetivo/{{ objetivo[0] }}" method="POST" class="en-linea sin-salto">
-          <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
-          <input type="number" name="valor_actual" step="0.1" required class="corto">
-          <button type="submit" class="chico">Guardar</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% endfor %}
+  <div class="panel-titulo"><h2>Datos del paciente</h2></div>
+  <table class="tabla-form">
+    <tr><td>Fecha de nacimiento</td><td>{{ Paciente[3] }}</td></tr>
+    <tr><td>Género</td><td>{{ Paciente[16] or '-' }}</td></tr>
+    <tr><td>Email</td><td>{{ Paciente[5] or '-' }}</td></tr>
+    <tr><td>Teléfono</td><td>{{ Paciente[6] or '-' }}</td></tr>
+    <tr><td>Dirección</td><td>{{ Paciente[7] or '-' }}</td></tr>
+    <tr><td>Contacto de emergencia</td><td>{{ Paciente[8] or '-' }} {{ Paciente[9] or '' }}</td></tr>
   </table>
-  {% endif %}
 </section>
-
-<section class="panel">
-  <div class="panel-titulo"><h2>Acuerdos y tareas</h2></div>
-  {% if Resumen[16] == 0 %}
-  <p class="vacio">No hay acuerdos registrados.</p>
-  {% else %}
-  <table class="lista">
-    {% for acuerdo in Acuerdos %}
-    <tr>
-      <td>{{ acuerdo[1] }}<br><span class="nota">Acordado en la sesión {{ acuerdo[2] }}</span></td>
-      <td class="sin-salto">
-        {% if acuerdo[3] %}{{ acuerdo[3] }}{% endif %}
-        {% if acuerdo[5] %}<span class="insignia vencido">Vencido</span>{% endif %}
-      </td>
-      <td><span class="insignia {{ acuerdo[4] }}">{{ acuerdo[6] }}</span></td>
-      <td class="sin-salto">
-        {% if acuerdo[4] == 'pendiente' %}
-        <form action="/estado_acuerdo/{{ acuerdo[0] }}" method="POST" class="en-linea">
-          <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
-          <button type="submit" name="estado" value="cumplido" class="chico">Cumplido</button>
-          <button type="submit" name="estado" value="cancelado" class="chico secundario">Cancelar</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% endif %}
-
-  {% if Resumen[7] > 0 %}
-  <details class="grupo">
-    <summary>Agregar acuerdo</summary>
-    <form action="/registra_acuerdo" method="POST">
-    <input type="hidden" name="id_paciente" value="{{ Resumen[0] }}">
-    <table class="tabla-form">
-      <tr>
-        <td><label for="id_sesion">Sesión</label></td>
-        <td>
-          <select id="id_sesion" name="id_sesion" required>
-            {% for sesion in Cerradas %}
-            <option value="{{ sesion[0] }}">Sesión {{ sesion[1] }} · {{ sesion[2] }}</option>
-            {% endfor %}
-          </select>
-        </td>
-      </tr>
-      <tr>
-        <td><label for="descripcion">Acuerdo</label></td>
-        <td><input type="text" id="descripcion" name="descripcion" maxlength="300" required></td>
-      </tr>
-      <tr>
-        <td><label for="fecha_limite">Fecha límite</label></td>
-        <td><input type="date" id="fecha_limite" name="fecha_limite"></td>
-      </tr>
-      <tr>
-        <td></td>
-        <td><button type="submit">Agregar</button></td>
-      </tr>
-    </table>
-    </form>
-  </details>
-  {% endif %}
-</section>
-
-{% endif %}
 
 <section class="panel">
   <div class="panel-titulo"><h2>Historial de sesiones</h2></div>
-  {% if Resumen[6] == 0 %}
+  {% if not Sesiones %}
   <p class="vacio">Todavía no tiene sesiones.</p>
   {% else %}
   <table class="lista">
     {% for sesion in Sesiones %}
     <tr>
-      <td class="sin-salto">{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
+      <td class="sin-salto"><a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a></td>
       <td class="sin-salto">{{ sesion[2] }}</td>
       <td>{{ sesion[3] }}</td>
       <td>{{ sesion[5] }}</td>
@@ -205,32 +81,10 @@
     </tr>
     {% endfor %}
   </table>
-  {% if Resumen[14] > 0 %}
-  <details class="grupo">
-    <summary>Ver las {{ Resumen[14] }} sesiones anteriores</summary>
-    <table class="lista">
-      {% for sesion in Anteriores %}
-    <tr>
-      <td class="sin-salto">{% if session['rol'] != 'recepcion' %}<a href="/sesion/{{ sesion[0] }}">Sesión {{ sesion[1] }}</a>{% else %}Sesión {{ sesion[1] }}{% endif %}</td>
-      <td class="sin-salto">{{ sesion[2] }}</td>
-      <td>{{ sesion[3] }}</td>
-      <td>{{ sesion[5] }}</td>
-      <td><span class="insignia {{ sesion[4] }}">{{ sesion[6] }}</span></td>
-    </tr>
-      {% endfor %}
-    </table>
-  </details>
-  {% endif %}
   {% endif %}
 </section>
+</div>
 
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
 </div>
 </body>
 </html>

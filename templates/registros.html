@@ -11,28 +11,18 @@
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
-    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones">Agenda</a></li>
     <li><a href="/pacientes" class="activo">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
-    <li><a href="/planes">Planes</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas">Terapeutas</a></li>
     {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
-    <li><a href="/consultas">Consultas</a></li>
-    <li><a href="/bitacora">Bitácora</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' %}
-    <li><a href="/usuarios">Usuarios</a></li>
+    <li><a href="/consultas">Consultas</a></li>
     {% endif %}
   </ul>
   <div class="cuenta">
-    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="usuario">{{ session['usuario'] }}</span>
     <span class="rol">{{ session['rol'] }}</span>
     <form action="/logout" method="POST" class="en-linea">
       <button type="submit" class="chico salir">Salir</button>
@@ -52,9 +42,9 @@
 <div class="encabezado">
   <div>
     <h1>Pacientes</h1>
-    <p class="subtitulo">{% if session['rol'] == 'terapeuta' %}{{ Total[0] }} con caso activo contigo{% else %}{{ Total[0] }} registrados{% endif %}</p>
+    <p class="subtitulo">Búsqueda con el stored procedure sp_obtenerpacientes</p>
   </div>
-  {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
+  {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
   <div class="acciones">
     <a class="boton" href="/insertar">+ Registrar paciente</a>
   </div>
@@ -96,25 +86,15 @@
     <td>{{ paciente[5] }}</td>
     <td>{{ paciente[6] or '' }}</td>
     <td class="sin-salto">{{ paciente[7] or '' }}</td>
-    <td>
-      {% if paciente[9] %}{{ paciente[9] }}
-      {% elif paciente[8] == 'activo' and session['rol'] != 'terapeuta' %}<a href="/insertar_asignacion">Asignar</a>
-      {% endif %}
-    </td>
-    <td><span class="insignia {{ paciente[8] }}">{{ paciente[11] }}</span></td>
+    <td>{{ paciente[9] or '' }}</td>
+    <td><span class="insignia {{ paciente[8] }}">{{ paciente[10] }}</span></td>
     <td class="sin-salto">
-      {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') %}
+      {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') and paciente[8] == 'activo' %}
       <a href="/editar/{{ paciente[0] }}">Editar</a>
-      {% if paciente[8] == 'inactivo' %}
-      <form action="/reactivar_paciente/{{ paciente[0] }}" method="POST" class="en-linea">
-        <button type="submit" class="enlace">Reactivar</button>
-      </form>
-      {% elif not paciente[12] %}
       <form action="/baja_paciente/{{ paciente[0] }}" method="POST" class="en-linea"
-            data-confirmar="El paciente quedará inactivo. Su expediente se conserva y se puede reactivar. ¿Dar de baja?">
+            onsubmit="return confirm('El paciente quedará inactivo, se cerrará su caso y se cancelarán sus sesiones futuras. ¿Dar de baja?')">
         <button type="submit" class="enlace peligro">Dar de baja</button>
       </form>
-      {% endif %}
       {% endif %}
     </td>
   </tr>
@@ -123,13 +103,6 @@
 </div>
 {% endif %}
 
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
 </div>
 </body>
 </html>

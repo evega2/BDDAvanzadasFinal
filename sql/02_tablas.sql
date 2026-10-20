@@ -225,7 +225,7 @@ CREATE TABLE actividades_sesion (
   CONSTRAINT fk_actividades_objetivo FOREIGN KEY (id_objetivo) REFERENCES objetivos (id_objetivo)
 );
 
--- Cada cambio de estado de una sesion (todavia no la usa la aplicacion)
+-- Cada cambio de estado de una sesion (trae datos de prueba; la aplicacion todavia no la llena)
 CREATE TABLE historial_estados_sesion (
   id_historial     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_sesion        BIGINT      NOT NULL,
@@ -239,7 +239,7 @@ CREATE TABLE historial_estados_sesion (
   CONSTRAINT fk_historial_usuario  FOREIGN KEY (id_usuario)      REFERENCES usuarios (id_usuario)
 );
 
--- Inicios y cierres de sesion de los usuarios (todavia no la usa la aplicacion)
+-- Inicios y cierres de sesion de los usuarios (trae datos de prueba; la aplicacion todavia no la llena)
 CREATE TABLE bitacora (
   id_bitacora  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_usuario   BIGINT,

@@ -13,37 +13,47 @@ ProyectoFinal/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
 │   ├── 03_datos.sql           datos ficticios, incluidos los usuarios de prueba
-│   ├── 04_procedimientos.sql  10 funciones y 23 stored procedures (todo lo que modifica datos)
-│   └── 05_vistas.sql          35 vistas: 16 que lee la app, 6 de pendientes y 13 de consulta
-├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
+│   ├── 04_procedimientos.sql  15 stored procedures y 1 función
+│   └── 05_vistas.sql          15 vistas: 4 que leen las páginas y 11 de consulta
+├── templates/                 15 plantillas (cada una trae su barra de navegación y sus mensajes)
 └── static/
     ├── css/estilo.css
     └── js/validaciones.js
 ```
 
+## Módulos
+
+- **Pacientes, terapeutas y sesiones:** el CRUD completo de cada uno (registrar, listar, ver detalle,
+  editar y dar de baja). Ningún registro se borra: la baja es lógica (paciente o terapeuta
+  `inactivo`, sesión `cancelada`), así el historial se conserva.
+- **Consultas** (solo administrador): los 7 tipos de JOIN, agregaciones, 2 subconsultas, una CTE y
+  funciones de ventana. Cada una es una vista.
+
 ## Cómo se reparte la lógica
 
-- **Stored procedures (23):** todo lo que modifica datos (altas, ediciones, bajas, cambios de estado,
-  contraseñas), con sus reglas de negocio y `RAISE EXCEPTION`. Además `sp_login`,
-  `sp_obtenerpacientes` (búsqueda) y `sp_resumeninicio` (indicadores) como ejemplo del patrón
-  de clase con refcursor.
-- **Vistas (35):** todo lo que solo se muestra. Flask las lee con `SELECT ... FROM v_... WHERE ...`;
-  para filtrar por terapeuta usa `id_terapeuta = COALESCE(%s, id_terapeuta)`, que con NULL no filtra.
-- **Funciones (10):** cálculos que usan los SP y las vistas (avance, adherencia, permisos, traslapes).
+- **Modificar datos:** siempre con un stored procedure (`CALL` + `commit`). Las reglas de negocio
+  están en el SP y, si no se cumplen, el SP lanza `RAISE EXCEPTION`; Flask hace `rollback` y muestra
+  el mensaje. Todo pasa por la función `ejecutar()` de `app.py`.
+- **Leer con parámetros** (búsqueda, filtros o un registro por id): stored procedure con refcursor,
+  como en clase (`CALL sp_obtenerpaciente(%s, NULL)` + `FETCH ALL FROM cursor_paciente`).
+- **Leer listas fijas:** `SELECT` a una vista (`v_indicadores`, `v_terapeutas`,
+  `v_pacientes_terapeuta`, `v_sesiones_paciente`).
+- **Función:** `fn_hay_traslape` revisa que un terapeuta no tenga dos sesiones a la misma hora. Es
+  una función (regresa un valor y se usa dentro de un `IF`) y no un procedimiento.
 
 ## Usuarios y roles
 
 | Rol | Usuario de prueba | Puede |
 |---|---|---|
 | administrador | `admin` | todo |
-| recepcion | `recepcion` | pacientes, casos, agenda y ver terapeutas; no ve la parte clínica ni cierra sesiones |
-| terapeuta | `preyes1`, `sgarcia2`, ... | solo sus pacientes, casos, planes y sesiones |
-| auditor | `auditor` | consultas y bitácora |
+| recepcion | `recepcion` | pacientes y sesiones; ve a los terapeutas pero no los modifica |
+| terapeuta | `preyes1`, `sgarcia2`, ... | consulta pacientes y sesiones; en la agenda solo ve las suyas y solo cambia el estado de las suyas |
+
+Los permisos se revisan en el servidor (`revisar_acceso` en cada ruta), no solo en los menús.
 
 Todos los usuarios de prueba tienen la misma contraseña, que se comparte por separado con el
-equipo (en `03_datos.sql` solo está su hash). Después de entrar, cada quien puede cambiarla con
-un clic en su nombre de usuario, y el administrador puede ponerle una nueva a cualquiera desde
-**Usuarios**. `mgarcia12` está desactivado a propósito y no puede entrar.
+equipo (en `03_datos.sql` solo está su hash). `mgarcia12` está desactivado a propósito y no puede
+entrar.
 
 ## Instalación en la VM
 
@@ -98,7 +108,7 @@ un clic en su nombre de usuario, y el administrador puede ponerle una nueva a cu
 
 ## Pasar de la versión anterior
 
-Las tablas cambiaron (ahora son 26), así que hay que recrear la base:
+Los procedimientos, las vistas y los datos cambiaron, así que hay que recrear la base:
 
 ```bash
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"

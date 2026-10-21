@@ -1,8 +1,6 @@
 
--- =====================================================================
 -- Vistas que leen las paginas de la aplicacion.
 -- Flask las lee con SELECT ... FROM v_...
--- =====================================================================
 
 -- Indicadores de la pagina de inicio: cada numero es una subconsulta
 CREATE VIEW v_indicadores AS
@@ -66,9 +64,7 @@ CREATE VIEW v_sesiones_paciente AS
   ORDER BY s.fecha_hora DESC, s.id_sesion DESC;
 
 
--- =====================================================================
 -- Vistas de consulta: una por cada tecnica de SQL. Se ven en /consultas.
--- =====================================================================
 
 -- INNER JOIN de 5 tablas: cada sesion con su paciente, terapeuta y area
 CREATE VIEW v_sesiones_detalle AS

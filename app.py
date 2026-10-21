@@ -24,16 +24,10 @@ def conectar():
   )
 
 
-# =====================================================================
 # Inicio de sesion, roles y manejo de errores
-# =====================================================================
 
 # Revisa que haya una sesion iniciada y, si se dan roles, que el usuario tenga uno de ellos.
 # Regresa la redireccion que toca, o None si puede pasar.
-# Cada ruta privada empieza con:
-#   acceso = revisar_acceso(['administrador', 'recepcion'])     ([] = cualquier usuario)
-#   if acceso:
-#     return acceso
 def revisar_acceso(roles):
   if 'id_usuario' not in session:
     flash('Inicia sesión para continuar.', 'aviso')
@@ -45,8 +39,7 @@ def revisar_acceso(roles):
 
 
 # Ejecuta un CALL que modifica datos dentro de una transaccion.
-# Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION (o falla otra cosa)
-# hace rollback, asi no queda nada a medias, y muestra el error con flash.
+# Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION (o falla otra cosa) hace rollback, asi no queda nada a medias, y muestra el error.
 def ejecutar(sql, parametros, mensaje_exito):
   conexion = conectar()
   cur = conexion.cursor()
@@ -113,10 +106,7 @@ def logout():
   return redirect(url_for('login'))
 
 
-# =====================================================================
-# Validaciones del lado del servidor (el navegador tambien valida con
-# static/js/validaciones.js, pero eso se puede saltar)
-# =====================================================================
+# Validaciones del lado del servidor (el navegador tambien valida con static/js/validaciones.js, pero eso se puede saltar)
 # Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
 def telefono_valido(telefono):
   if len(telefono) < 7 or len(telefono) > 20:
@@ -127,14 +117,14 @@ def telefono_valido(telefono):
   return True
 
 
-# Un email es algo@algo.algo, sin espacios
+# email
 def email_valido(email):
   if ' ' in email or email.count('@') != 1:
     return False
   usuario, dominio = email.split('@')
   return usuario != '' and '.' in dominio and not dominio.startswith('.') and not dominio.endswith('.')
 
-
+# contacto
 def validar_contacto(errores, email, telefono):
   if email and not email_valido(email):
     errores.append('El email no tiene un formato válido.')
@@ -175,9 +165,8 @@ def mostrar_errores(errores):
     flash(error, 'error')
 
 
-# =====================================================================
+
 # Listas para los <select> de los formularios
-# =====================================================================
 def obtener_terapeutas_activos():
   conexion = conectar()
   cur = conexion.cursor()
@@ -218,9 +207,7 @@ def obtener_estados_sesion():
   return Estados
 
 
-# =====================================================================
 # Inicio
-# =====================================================================
 @app.route('/')
 def principal():
   acceso = revisar_acceso([])
@@ -238,9 +225,7 @@ def principal():
   return render_template('index.html', Indicadores=Indicadores)
 
 
-# =====================================================================
 # Pacientes
-# =====================================================================
 
 # Lista de pacientes con busqueda por nombre o codigo y filtro por estado
 @app.route('/pacientes')
@@ -310,7 +295,7 @@ def registra():
               (nombres, apellidos, fecha_n, genero, mail, tel, dir, contacto, tel_emerg, tratamiento, elegido),
               'Paciente registrado.'):
     return redirect(url_for('pacientes'))
-  # si el SP rechazo el registro (por ejemplo, un duplicado) se regresa al formulario con los datos
+  # si el SP rechazo el registro (un duplicado) se regresa al formulario con los datos
   return render_template('insertar.html', Datos=request.form, Terapeutas=obtener_terapeutas_activos(),
                          TerapeutaElegido=elegido)
 
@@ -405,9 +390,7 @@ def expediente(id_paciente):
   return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones)
 
 
-# =====================================================================
 # Terapeutas
-# =====================================================================
 @app.route('/terapeutas')
 def terapeutas():
   acceso = revisar_acceso(['administrador', 'recepcion'])
@@ -540,9 +523,7 @@ def baja_terapeuta(id_terapeuta):
   return redirect(url_for('terapeuta', id_terapeuta=id_terapeuta))
 
 
-# =====================================================================
 # Sesiones
-# =====================================================================
 @app.route('/sesiones')
 def sesiones():
   acceso = revisar_acceso([])
@@ -670,9 +651,7 @@ def estado_sesion(id_sesion):
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
-# =====================================================================
 # Consultas: JOINs, agregaciones, subconsultas, CTE y funciones de ventana
-# =====================================================================
 
 # Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion, columnas)
 CONSULTAS = [

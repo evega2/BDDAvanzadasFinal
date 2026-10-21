@@ -1,6 +1,4 @@
--- =====================================================================
 -- Funcion
--- =====================================================================
 
 -- Dos sesiones del mismo terapeuta se traslapan si una empieza antes de que termine la otra.
 -- Es una FUNCTION (regresa un valor y se usa dentro de una expresion), no un PROCEDURE.
@@ -33,9 +31,7 @@ END;
 $$;
 
 
--- =====================================================================
 -- Inicio de sesion
--- =====================================================================
 
 -- La contraseña se compara en Flask con check_password_hash: aqui solo se lee el hash
 CREATE PROCEDURE sp_login(
@@ -58,9 +54,7 @@ END;
 $$;
 
 
--- =====================================================================
 -- Pacientes
--- =====================================================================
 
 -- p_busqueda: nombre, apellido o codigo (NULL = sin filtro)
 -- p_estado: activo, inactivo o alta (NULL = todos)
@@ -281,9 +275,7 @@ END;
 $$;
 
 
--- =====================================================================
 -- Terapeutas
--- =====================================================================
 
 CREATE PROCEDURE sp_obtenerterapeuta(
    IN p_id_terapeuta BIGINT,
@@ -410,9 +402,7 @@ END;
 $$;
 
 
--- =====================================================================
 -- Sesiones
--- =====================================================================
 
 -- Sesiones de los ultimos 14 dias en adelante.
 -- p_id_terapeuta y p_estado: NULL = sin filtro

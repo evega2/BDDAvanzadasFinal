@@ -13,27 +13,45 @@ ProyectoFinal/
 │   ├── 01_crear_bd.sql        rol terapia_user y base terapia (como postgres)
 │   ├── 02_tablas.sql          26 tablas: 14 principales, 10 catálogos y 2 de fechas en español
 │   ├── 03_datos.sql           datos ficticios, incluidos los usuarios de prueba
-│   ├── 04_procedimientos.sql  10 funciones, 6 vistas de pendientes y 69 stored procedures
-│   └── 05_vistas.sql          13 vistas de consulta (JOINs, subconsultas, CTE, ventanas)
-├── templates/                 23 plantillas (cada una trae su barra de navegación, sus mensajes y su pie)
+│   ├── 04_procedimientos.sql  15 stored procedures
+│   └── 05_vistas.sql          15 vistas: 4 que leen las páginas y 11 de consulta
+├── templates/                 15 plantillas (cada una trae su barra de navegación y sus mensajes)
 └── static/
     ├── css/estilo.css
     └── js/validaciones.js
 ```
+
+## Módulos
+
+- **Pacientes, terapeutas y sesiones:** el CRUD completo de cada uno (registrar, listar, ver detalle,
+  editar y dar de baja). Ningún registro se borra: la baja es lógica (paciente o terapeuta
+  `inactivo`, sesión `cancelada`), así el historial se conserva.
+- **Consultas** (solo administrador): los 7 tipos de JOIN, agregaciones, 2 subconsultas, una CTE y
+  funciones de ventana. Cada una es una vista.
+
+## Cómo se reparte la lógica
+
+- **Modificar datos:** siempre con un stored procedure (`CALL` + `commit`). Las reglas de negocio
+  están en el SP y, si no se cumplen, el SP lanza `RAISE EXCEPTION`; Flask hace `rollback` y muestra
+  el mensaje. Todo pasa por la función `ejecutar()` de `app.py`.
+- **Leer con parámetros** (búsqueda, filtros o un registro por id): stored procedure con refcursor,
+  como en clase (`CALL sp_obtenerpaciente(%s, NULL)` + `FETCH ALL FROM cursor_paciente`).
+- **Leer listas fijas:** `SELECT` a una vista (`v_indicadores`, `v_terapeutas`,
+  `v_pacientes_terapeuta`, `v_sesiones_paciente`).
 
 ## Usuarios y roles
 
 | Rol | Usuario de prueba | Puede |
 |---|---|---|
 | administrador | `admin` | todo |
-| recepcion | `recepcion` | pacientes, casos, agenda y ver terapeutas; no ve la parte clínica ni cierra sesiones |
-| terapeuta | `preyes1`, `sgarcia2`, ... | solo sus pacientes, casos, planes y sesiones |
-| auditor | `auditor` | consultas y bitácora |
+| recepcion | `recepcion` | pacientes y sesiones; ve a los terapeutas pero no los modifica |
+| terapeuta | `preyes1`, `sgarcia2`, ... | consulta pacientes y sesiones; en la agenda solo ve las suyas y solo cambia el estado de las suyas |
+
+Los permisos se revisan en el servidor (`revisar_acceso` en cada ruta), no solo en los menús.
 
 Todos los usuarios de prueba tienen la misma contraseña, que se comparte por separado con el
-equipo (en `03_datos.sql` solo está su hash). Después de entrar, cada quien puede cambiarla con
-un clic en su nombre de usuario, y el administrador puede ponerle una nueva a cualquiera desde
-**Usuarios**. `mgarcia12` está desactivado a propósito y no puede entrar.
+equipo (en `03_datos.sql` solo está su hash). `mgarcia12` está desactivado a propósito y no puede
+entrar.
 
 ## Instalación en la VM
 
@@ -88,7 +106,7 @@ un clic en su nombre de usuario, y el administrador puede ponerle una nueva a cu
 
 ## Pasar de la versión anterior
 
-Las tablas cambiaron (ahora son 26), así que hay que recrear la base:
+Los procedimientos, las vistas y los datos cambiaron, así que hay que recrear la base:
 
 ```bash
 sudo -u postgres psql -c "DROP DATABASE terapia" -c "DROP ROLE terapia_user"
@@ -118,9 +136,17 @@ no basta: cualquiera que ya clonó el repositorio la tiene, por eso hay que camb
    que la VM.
 2. En la instancia: crea el usuario `terapia_user` (con contraseña nueva) y la base `terapia`.
 3. En Conexiones > Redes, autoriza la IP externa de la VM (o usa IP privada en la misma VPC).
-4. Desde la VM carga los scripts 02 a 05 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
+4. Pon la zona horaria de México en la base (en la VM lo hace el 01, pero en Cloud SQL no se usa).
+   Desde la VM, conectado como `postgres`:
+
+   ```bash
+   psql -h <IP de Cloud SQL> -U postgres -d postgres -c "ALTER DATABASE terapia SET timezone TO 'America/Monterrey'"
+   ```
+
+   Sin esto Cloud SQL usa UTC (6 horas adelante) y las sesiones de hoy pueden salir como "en el pasado".
+5. Desde la VM carga los scripts 02 a 05 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
    (el 01 no se usa: el usuario y la base se crean en la consola).
-5. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL.
+6. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL.
 
 ## Datos de prueba
 

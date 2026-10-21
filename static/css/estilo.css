@@ -35,7 +35,6 @@ a:hover { color: var(--marca-oscura); }
 
 h1 { font-size: 26px; margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 h2 { font-size: 18px; margin: 28px 0 12px; }
-h3.dia { font-size: 14px; color: var(--suave); text-transform: uppercase; letter-spacing: 0.04em; margin: 20px 0 8px; }
 
 /* ---------- Barra de navegación ---------- */
 .barra-nav {
@@ -197,22 +196,6 @@ td > form.en-linea:first-child { margin-left: 0; }
 .panel-titulo h2 { margin: 0; }
 .vacio { color: var(--suave); margin: 8px 0; }
 
-details.grupo { border-top: 1px solid var(--linea); padding: 8px 0; }
-details.grupo summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
-details.grupo > .nota { margin: 2px 0 6px; }
-
-.conteo {
-  display: inline-block;
-  min-width: 22px;
-  text-align: center;
-  background-color: var(--alerta-tinte);
-  color: var(--alerta);
-  border-radius: 10px;
-  font-size: 12px;
-  padding: 1px 7px;
-  margin-left: 6px;
-}
-
 /* ---------- Tablas ---------- */
 table {
   border-collapse: collapse;
@@ -240,10 +223,6 @@ tr:hover td { background-color: #f8faf9; }
 
 table.lista { margin: 0; }
 table.lista tr:last-child td { border-bottom: none; }
-td.hora { font-weight: 600; }
-table.agenda { table-layout: fixed; }
-table.agenda td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-table.agenda td:last-child { overflow: visible; }
 
 /* Formularios en tabla: sin bordes */
 .tabla-form { width: auto; background: none; }
@@ -287,35 +266,9 @@ td form select { min-width: 140px; padding: 4px 6px; }
 .insignia.vencido { background-color: var(--alerta-tinte); color: var(--alerta); }
 .insignia.no_asistio { background-color: #fde8e7; color: var(--peligro); }
 
-/* ---------- Barra de avance de objetivos ---------- */
-.barra {
-  width: 90px;
-  height: 8px;
-  background-color: #e3e7ea;
-  border-radius: 4px;
-  display: inline-block;
-  vertical-align: middle;
-  margin-right: 6px;
-}
-
-.relleno { height: 8px; background-color: #3a9a6b; border-radius: 4px; }
-
 /* ---------- Utilidades ---------- */
 .sin-salto { white-space: nowrap; }
 .nota { color: var(--suave); font-size: 13px; }
-
-/* ---------- Pie de página con el aviso de uso ---------- */
-.pie {
-  margin-top: 40px;
-  padding-top: 16px;
-  border-top: 1px solid var(--linea);
-  font-size: 13px;
-  color: var(--suave);
-  max-width: 900px;
-}
-
-.pie p { margin: 0 0 6px; }
-.pie b { color: var(--texto); }
 
 /* ---------- Cuenta del usuario en la barra ---------- */
 .cuenta {
@@ -328,7 +281,7 @@ td form select { min-width: 140px; padding: 4px 6px; }
   padding: 8px 0;
 }
 
-.cuenta a { color: white; text-decoration: none; font-weight: 600; }
+.cuenta .usuario { color: white; font-weight: 600; }
 .cuenta .rol {
   background-color: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
@@ -358,8 +311,6 @@ button.salir:hover { background-color: rgba(255, 255, 255, 0.12); }
 .filtros input, .filtros select { min-width: 220px; }
 
 /* ---------- Validacion en el navegador ---------- */
-.invalido { border-color: var(--peligro) !important; }
-.error-campo { color: var(--peligro); font-size: 13px; margin: 4px 0 0; }
 
 button.peligro, .boton.peligro { color: var(--peligro); border-color: #f5c2bf; }
 button.secundario.peligro:hover { background-color: #fde8e7; color: var(--peligro); }
@@ -403,10 +354,6 @@ pre {
   font-size: 13px;
 }
 
-.insignia.op-insert { background-color: #e3f4ea; color: #1e6b3c; }
-.insignia.op-update { background-color: #e6eff9; color: #1f5f99; }
-.insignia.op-delete { background-color: #fde8e7; color: var(--peligro); }
-
 .tabla-movil { width: 100%; }
 
 /* ---------- Pantallas chicas (celular y tableta) ---------- */
@@ -439,7 +386,6 @@ pre {
   .tabla-movil, table:not(.tabla-form) { display: block; overflow-x: auto; }
   .tabla-movil > table, table.lista { display: table; }
   table.lista td { padding: 8px 6px; }
-  table.agenda { table-layout: auto; min-width: 640px; }
 
   /* Los formularios en tabla se apilan: etiqueta arriba, campo abajo */
   .tabla-form, .tabla-form tbody, .tabla-form tr, .tabla-form td { display: block; width: 100%; }

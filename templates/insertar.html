@@ -11,28 +11,18 @@
 <nav class="barra-nav">
   <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
   <ul>
-    {% if session['rol'] != 'auditor' %}
     <li><a href="/">Inicio</a></li>
     <li><a href="/sesiones">Agenda</a></li>
     <li><a href="/pacientes" class="activo">Pacientes</a></li>
-    <li><a href="/asignaciones">Casos</a></li>
-    {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'terapeuta' %}
-    <li><a href="/planes">Planes</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
     <li><a href="/terapeutas">Terapeutas</a></li>
     {% endif %}
-    {% if session['rol'] == 'administrador' or session['rol'] == 'auditor' %}
-    <li><a href="/consultas">Consultas</a></li>
-    <li><a href="/bitacora">Bitácora</a></li>
-    {% endif %}
     {% if session['rol'] == 'administrador' %}
-    <li><a href="/usuarios">Usuarios</a></li>
+    <li><a href="/consultas">Consultas</a></li>
     {% endif %}
   </ul>
   <div class="cuenta">
-    <a href="/contrasena" title="Cambiar contraseña">{{ session['usuario'] }}</a>
+    <span class="usuario">{{ session['usuario'] }}</span>
     <span class="rol">{{ session['rol'] }}</span>
     <form action="/logout" method="POST" class="en-linea">
       <button type="submit" class="chico salir">Salir</button>
@@ -50,62 +40,63 @@
 
 <div class="contenido">
 <h1>Registrar paciente</h1>
-<p class="subtitulo">Al guardar se le asigna un código de paciente.</p>
+<p class="subtitulo">Al guardar se le asigna un código de paciente y se abre su caso con el terapeuta elegido.</p>
 
-<form id="formPaciente" action="/registra" method="POST">
+<form id="formPaciente" action="/registra" method="POST" onsubmit="return validarPaciente()">
 <table class="tabla-form">
   <tr>
     <td><label for="nombres">Nombres</label></td>
-    <td><input type="text" id="nombres" name="nombres" value="{{ Datos.get('nombres', '') }}" maxlength="100" required></td>
+    <td><input type="text" id="nombres" name="nombres" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="apellidos">Apellidos</label></td>
-    <td><input type="text" id="apellidos" name="apellidos" value="{{ Datos.get('apellidos', '') }}" maxlength="100" required></td>
+    <td><input type="text" id="apellidos" name="apellidos" maxlength="100" required></td>
   </tr>
   <tr>
     <td><label for="fecha_nacimiento">Fecha de nacimiento</label></td>
-    <td><input type="date" id="fecha_nacimiento" name="fecha_nacimiento" value="{{ Datos.get('fecha_nacimiento', '') }}" required></td>
+    <td><input type="date" id="fecha_nacimiento" name="fecha_nacimiento" required></td>
   </tr>
   <tr>
     <td><label for="genero">Género</label></td>
     <td>
       <select id="genero" name="genero">
         <option value="">-- Seleccione --</option>
-        <option value="M" {% if Datos.get('genero') == 'M' %}selected{% endif %}>Masculino</option>
-        <option value="F" {% if Datos.get('genero') == 'F' %}selected{% endif %}>Femenino</option>
-        <option value="O" {% if Datos.get('genero') == 'O' %}selected{% endif %}>Otro</option>
-        <option value="NO_ESPECIFICADO" {% if Datos.get('genero') == 'NO_ESPECIFICADO' %}selected{% endif %}>No especificado</option>
+        <option value="M">Masculino</option>
+        <option value="F">Femenino</option>
+        <option value="O">Otro</option>
+        <option value="NO_ESPECIFICADO">No especificado</option>
       </select>
     </td>
   </tr>
   <tr>
     <td><label for="email">Email</label></td>
-    <td><input type="email" id="email" name="email" value="{{ Datos.get('email', '') }}" maxlength="150"></td>
+    <td><input type="email" id="email" name="email" maxlength="150"></td>
   </tr>
   <tr>
     <td><label for="telefono">Teléfono</label></td>
-    <td><input type="tel" id="telefono" name="telefono" value="{{ Datos.get('telefono', '') }}" maxlength="30"></td>
+    <td><input type="tel" id="telefono" name="telefono" maxlength="30"></td>
   </tr>
   <tr>
     <td><label for="direccion">Dirección</label></td>
-    <td><textarea id="direccion" name="direccion" rows="3">{{ Datos.get('direccion', '') }}</textarea></td>
+    <td><textarea id="direccion" name="direccion" rows="3"></textarea></td>
   </tr>
   <tr>
     <td><label for="contacto_emergencia">Contacto de emergencia</label></td>
-    <td><input type="text" id="contacto_emergencia" name="contacto_emergencia" value="{{ Datos.get('contacto_emergencia', '') }}" maxlength="150"></td>
+    <td><input type="text" id="contacto_emergencia" name="contacto_emergencia" maxlength="150"></td>
   </tr>
   <tr>
     <td><label for="telefono_emergencia">Teléfono de emergencia</label></td>
-    <td><input type="tel" id="telefono_emergencia" name="telefono_emergencia" value="{{ Datos.get('telefono_emergencia', '') }}" maxlength="30"></td>
+    <td><input type="tel" id="telefono_emergencia" name="telefono_emergencia" maxlength="30"></td>
   </tr>
   <tr>
-    <td>Consentimiento</td>
+    <td><label for="id_terapeuta">Terapeuta</label></td>
     <td>
-      <label><input type="checkbox" name="acepta_tratamiento" required>
-        Acepto el aviso de uso y el tratamiento de mis datos (obligatorio)</label><br>
-      <label><input type="checkbox" name="acepta_anonimo" value="true" {% if Datos.get('acepta_anonimo') == 'true' %}checked{% endif %}>
-        Acepto que mis datos se usen en reportes anonimizados</label>
-      <input type="hidden" name="acepta_anonimo" value="false">
+      <select id="id_terapeuta" name="id_terapeuta" required>
+        <option value="">-- Seleccione --</option>
+        {% for terapeuta in Terapeutas %}
+        <option value="{{ terapeuta[0] }}">{{ terapeuta[1] }} ({{ terapeuta[2] }})</option>
+        {% endfor %}
+      </select>
     </td>
   </tr>
   <tr>
@@ -115,13 +106,6 @@
 </table>
 </form>
 
-<footer class="pie">
-  <p><b>Aviso de uso.</b> ALMA es una herramienta de apoyo administrativo y de registro. No sustituye
-  la atención de un profesional de la salud mental, no emite diagnósticos y no monitorea ni responde
-  emergencias. Si usted o alguien más está en riesgo inmediato, llame al 911 o a la Línea de la Vida
-  (800 911 2000).</p>
-  <p class="nota">ALMA · Acompañamiento, Logros y Monitoreo del Avance terapéutico · Proyecto académico UDEM 2026 · Datos ficticios</p>
-</footer>
 </div>
 </body>
 </html>

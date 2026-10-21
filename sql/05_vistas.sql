@@ -1,7 +1,69 @@
+-- Vistas que leen las paginas de la aplicacion.
+-- Flask las lee con SELECT ... FROM v_...
 
--- =====================================================================
--- Vistas de consulta. Flask las lee con SELECT * FROM v_...
--- =====================================================================
+-- Indicadores de la pagina de inicio: cada numero es una subconsulta
+CREATE VIEW v_indicadores AS
+  SELECT (SELECT COUNT(*) FROM pacientes WHERE estado = 'activo') AS pacientes_activos,
+         (SELECT COUNT(*) FROM terapeutas WHERE estado = 'activo') AS terapeutas_activos,
+         (SELECT COUNT(*) FROM sesiones
+           WHERE fecha_hora::DATE = CURRENT_DATE
+             AND estado IN ('programada', 'confirmada', 'en_curso')) AS sesiones_hoy,
+         (SELECT COUNT(*) FROM sesiones
+           WHERE fecha_hora >= CURRENT_DATE AND fecha_hora < CURRENT_DATE + 7
+             AND estado IN ('programada', 'confirmada', 'en_curso')) AS sesiones_semana,
+         (SELECT COUNT(*) FROM sesiones
+           WHERE fecha_hora < CURRENT_DATE
+             AND estado IN ('programada', 'confirmada', 'en_curso')) AS sesiones_sin_cerrar;
+
+-- Lista de terapeutas con cuantos pacientes activos lleva cada uno
+CREATE VIEW v_terapeutas AS
+  SELECT t.id_terapeuta, t.nombres,
+         t.apellidos, t.cedula_profesional,
+         t.email, t.telefono,
+         ar.nombre AS area, t.estado,
+         COUNT(a.id_asignacion) AS pacientes_activos,
+         e.texto AS estado_texto,
+         t.nombres || ' ' || t.apellidos AS nombre_completo
+  FROM terapeutas t
+  INNER JOIN areas ar             ON ar.id_area = t.id_area
+  LEFT JOIN asignaciones a        ON a.id_terapeuta = t.id_terapeuta AND a.estado = 'activa'
+  INNER JOIN estados_terapeuta e  ON e.valor = t.estado
+  GROUP BY t.id_terapeuta, ar.nombre, e.texto
+  ORDER BY t.id_terapeuta;
+
+-- Pacientes activos de cada terapeuta, para su ficha
+CREATE VIEW v_pacientes_terapeuta AS
+  SELECT p.id_paciente, p.codigo_paciente,
+         p.nombres || ' ' || p.apellidos AS paciente,
+         to_char(a.fecha_inicio, 'DD/MM/YYYY') AS desde,
+         COUNT(s.id_sesion) AS sesiones_cerradas,
+         to_char(MAX(s.fecha_hora), 'DD/MM/YYYY') AS ultima_sesion,
+         a.id_terapeuta
+  FROM asignaciones a
+  INNER JOIN pacientes p ON p.id_paciente = a.id_paciente
+  LEFT JOIN sesiones s   ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
+  WHERE a.estado = 'activa'
+  GROUP BY p.id_paciente, a.fecha_inicio, a.id_terapeuta
+  ORDER BY a.fecha_inicio DESC;
+
+-- Historial de sesiones de cada paciente, de la mas reciente a la mas antigua
+CREATE VIEW v_sesiones_paciente AS
+  SELECT s.id_sesion, s.numero_sesion,
+         to_char(s.fecha_hora, 'DD/MM/YYYY HH24:MI') AS fecha,
+         m.texto AS modalidad,
+         s.estado,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         e.texto AS estado_texto,
+         a.id_paciente
+  FROM sesiones s
+  INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
+  INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
+  INNER JOIN modalidades m    ON m.valor = s.modalidad
+  INNER JOIN estados_sesion e ON e.valor = s.estado
+  ORDER BY s.fecha_hora DESC, s.id_sesion DESC;
+
+
+-- Vistas de consulta: una por cada tecnica de SQL. Se ven en /consultas.
 
 -- INNER JOIN de 5 tablas: cada sesion con su paciente, terapeuta y area
 CREATE VIEW v_sesiones_detalle AS
@@ -17,9 +79,7 @@ CREATE VIEW v_sesiones_detalle AS
   INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
   INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
   INNER JOIN areas ar       ON ar.id_area = t.id_area
-  WHERE s.fecha_hora >= CURRENT_DATE - 7
-    AND s.fecha_hora < CURRENT_DATE + 7
-  ORDER BY s.fecha_hora;
+  ORDER BY s.fecha_hora DESC;
 
 -- LEFT JOIN: todos los pacientes, tengan o no un caso activo
 -- (los que no tienen caso salen con el terapeuta vacio)
@@ -167,51 +227,19 @@ CREATE VIEW v_adherencia_terapeuta AS
   INNER JOIN terapeutas t ON t.id_terapeuta = p.id_terapeuta
   ORDER BY adherencia_pct DESC;
 
--- Funciones de ventana: ranking de terapeutas por sesiones cerradas en los ultimos 90 dias
+-- Funciones de ventana: ranking de terapeutas por sesiones cerradas en los ultimos 90 dias.
+-- ROW_NUMBER numera las filas 1, 2, 3...; RANK repite el lugar cuando hay empate.
 CREATE VIEW v_ranking_terapeutas AS
-  WITH totales AS (
-      SELECT t.id_terapeuta,
-             t.nombres || ' ' || t.apellidos AS terapeuta,
-             ar.nombre AS area,
-             COUNT(s.id_sesion) AS sesiones
-        FROM terapeutas t
-        INNER JOIN areas ar      ON ar.id_area = t.id_area
-        LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta
-        LEFT JOIN sesiones s     ON s.id_asignacion = a.id_asignacion
-                                AND s.estado = 'cerrada'
-                                AND s.fecha_hora >= CURRENT_DATE - 90
-       GROUP BY t.id_terapeuta, t.nombres, t.apellidos, ar.nombre
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY sesiones DESC, terapeuta) AS fila,
-         RANK()       OVER (ORDER BY sesiones DESC) AS rank,
-         DENSE_RANK() OVER (ORDER BY sesiones DESC) AS dense_rank,
-         terapeuta, area, sesiones,
-         SUM(sesiones) OVER () AS total_clinica
-  FROM totales
+  SELECT ROW_NUMBER() OVER (ORDER BY COUNT(s.id_sesion) DESC, t.apellidos) AS fila,
+         RANK()       OVER (ORDER BY COUNT(s.id_sesion) DESC) AS lugar,
+         t.nombres || ' ' || t.apellidos AS terapeuta,
+         ar.nombre AS area,
+         COUNT(s.id_sesion) AS sesiones
+  FROM terapeutas t
+  INNER JOIN areas ar      ON ar.id_area = t.id_area
+  LEFT JOIN asignaciones a ON a.id_terapeuta = t.id_terapeuta
+  LEFT JOIN sesiones s     ON s.id_asignacion = a.id_asignacion
+                          AND s.estado = 'cerrada'
+                          AND s.fecha_hora >= CURRENT_DATE - 90
+  GROUP BY t.id_terapeuta, t.nombres, t.apellidos, ar.nombre
   ORDER BY fila;
-
--- Funciones de ventana: evolucion de cada objetivo, medicion por medicion.
--- PARTITION BY separa los objetivos; ORDER BY recorre las mediciones por fecha.
-CREATE VIEW v_evolucion_objetivos AS
-  SELECT o.id_objetivo,
-         o.descripcion AS objetivo,
-         to_char(av.fecha, 'DD/MM/YYYY') AS fecha,
-         av.valor_observado AS valor,
-         LAG(av.valor_observado)  OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha) AS anterior,
-         LEAD(av.valor_observado) OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha) AS siguiente,
-         ROUND(AVG(av.valor_observado) OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha), 2) AS promedio_acumulado
-  FROM avances_objetivo av
-  INNER JOIN objetivos o ON o.id_objetivo = av.id_objetivo
-  ORDER BY o.id_objetivo, av.fecha;
-
--- Cada paciente con su ultima sesion cerrada
-CREATE VIEW v_ultima_sesion_paciente AS
-  SELECT p.codigo_paciente,
-         p.nombres || ' ' || p.apellidos AS paciente,
-         to_char(MAX(s.fecha_hora), 'DD/MM/YYYY') AS ultima_sesion,
-         CURRENT_DATE - MAX(s.fecha_hora)::DATE AS dias_sin_sesion
-  FROM pacientes p
-  INNER JOIN asignaciones a ON a.id_paciente = p.id_paciente
-  INNER JOIN sesiones s     ON s.id_asignacion = a.id_asignacion AND s.estado = 'cerrada'
-  GROUP BY p.id_paciente, p.codigo_paciente, p.nombres, p.apellidos
-  ORDER BY dias_sin_sesion DESC;

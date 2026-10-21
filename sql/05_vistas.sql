@@ -1,4 +1,3 @@
-
 -- Vistas que leen las paginas de la aplicacion.
 -- Flask las lee con SELECT ... FROM v_...
 

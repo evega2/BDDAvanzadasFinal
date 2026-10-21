@@ -1,4 +1,3 @@
-
 -- Catalogos de estados y valores fijos. La columna valor es la que se guarda en
 -- cada tabla (llave foranea) y texto es lo que se muestra en pantalla.
 CREATE TABLE generos (

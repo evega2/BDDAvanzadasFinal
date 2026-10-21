@@ -136,9 +136,17 @@ no basta: cualquiera que ya clonó el repositorio la tiene, por eso hay que camb
    que la VM.
 2. En la instancia: crea el usuario `terapia_user` (con contraseña nueva) y la base `terapia`.
 3. En Conexiones > Redes, autoriza la IP externa de la VM (o usa IP privada en la misma VPC).
-4. Desde la VM carga los scripts 02 a 05 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
+4. Pon la zona horaria de México en la base (en la VM lo hace el 01, pero en Cloud SQL no se usa).
+   Desde la VM, conectado como `postgres`:
+
+   ```bash
+   psql -h <IP de Cloud SQL> -U postgres -d postgres -c "ALTER DATABASE terapia SET timezone TO 'America/Monterrey'"
+   ```
+
+   Sin esto Cloud SQL usa UTC (6 horas adelante) y las sesiones de hoy pueden salir como "en el pasado".
+5. Desde la VM carga los scripts 02 a 05 con `psql -h <IP de Cloud SQL> -U terapia_user -d terapia -f ...`
    (el 01 no se usa: el usuario y la base se crean en la consola).
-5. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL.
+6. En `alma.env` cambia `DB_HOST` por la IP de Cloud SQL.
 
 ## Datos de prueba
 

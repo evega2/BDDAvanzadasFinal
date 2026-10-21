@@ -551,7 +551,7 @@ def registra_sesion():
   modalidad = request.form['modalidad']
   motivo = request.form['motivo'].strip() or None
 
-  # El SP revisa que el paciente tenga terapeuta, que la fecha sea futura y que no haya traslape
+  # El SP revisa que el paciente tenga terapeuta y que la fecha sea futura
   if ejecutar("CALL sp_insertasesion(%s, %s, %s, %s, %s)",
               (id_paciente, fecha_hora, duracion, modalidad, motivo), 'Sesión programada.'):
     return redirect(url_for('sesiones'))
@@ -621,7 +621,7 @@ def estado_sesion(id_sesion):
 
 # Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion, columnas)
 CONSULTAS = [
-  ('v_sesiones_detalle', 'INNER JOIN (5 tablas)', 'Sesiones de esta semana',
+  ('v_sesiones_detalle', 'INNER JOIN (5 tablas)', 'Sesiones con su paciente, terapeuta y área',
    'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.',
    ['Sesión', 'Fecha', 'Código', 'Paciente', 'Terapeuta', 'Área', 'Número', 'Estado']),
   ('v_pacientes_caso', 'LEFT JOIN', 'Pacientes y su caso activo',

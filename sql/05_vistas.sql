@@ -79,9 +79,7 @@ CREATE VIEW v_sesiones_detalle AS
   INNER JOIN pacientes p    ON p.id_paciente = a.id_paciente
   INNER JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
   INNER JOIN areas ar       ON ar.id_area = t.id_area
-  WHERE s.fecha_hora >= CURRENT_DATE - 7
-    AND s.fecha_hora < CURRENT_DATE + 7
-  ORDER BY s.fecha_hora;
+  ORDER BY s.fecha_hora DESC;
 
 -- LEFT JOIN: todos los pacientes, tengan o no un caso activo
 -- (los que no tienen caso salen con el terapeuta vacio)

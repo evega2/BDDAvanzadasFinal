@@ -1,8 +1,10 @@
 from flask import Flask, request, render_template, redirect, url_for, session, flash
 from werkzeug.security import check_password_hash
-from datetime import date
+from datetime import date, datetime
 import os
 import psycopg
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
@@ -14,6 +16,12 @@ DB_NAME = os.environ.get('DB_NAME', 'terapia')
 DB_USER = os.environ.get('DB_USER', 'terapia_user')
 DB_PASSWORD = os.environ['DB_PASSWORD']
 app.secret_key = os.environ['SECRET_KEY']
+
+# MongoDB guarda lo clinico y variable: cuestionarios, sus aplicaciones, bitacoras emocionales y notas.
+# MongoClient no se conecta hasta la primera consulta; si Mongo no responde en 3 s se muestra un error.
+MONGO_URI = os.environ.get('MONGO_URI', 'mongodb://localhost:27017')
+MONGO_DB = os.environ.get('MONGO_DB', 'alma')
+mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)[MONGO_DB]
 
 
 def conectar():
@@ -95,6 +103,12 @@ def ejecutar(sql, parametros, mensaje_exito):
 def sin_conexion(error):
   return render_template('error.html', Titulo='Sin conexión con la base de datos',
                          Mensaje='Revisa que PostgreSQL esté encendido y que las variables DB_* sean correctas.'), 503
+
+
+@app.errorhandler(PyMongoError)
+def sin_mongo(error):
+  return render_template('error.html', Titulo='Sin conexión con MongoDB',
+                         Mensaje='Revisa que MongoDB esté encendido y que MONGO_URI sea correcta.'), 503
 
 
 # Pagina de error cuando el registro que se pide no existe

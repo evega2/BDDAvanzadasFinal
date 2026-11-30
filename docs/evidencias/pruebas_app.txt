@@ -1,0 +1,44 @@
+--- Sin iniciar sesion
+OK    La pagina de login abre
+OK    Sin sesion, /pacientes manda al login
+--- Recepcion
+OK    Ve la lista completa de pacientes
+OK    No entra a /tablero
+OK    No entra a /bitacora
+OK    No entra a /consultas
+OK    No entra a /reporte_sesiones
+OK    No entra a /insertar_terapeuta
+OK    En el expediente no ve informacion clinica
+OK    Rechaza fecha de nacimiento futura  [La fecha de nacimiento no puede ser futura.]
+--- Terapeuta (preyes1, terapeuta 1)
+OK    Solo ve a sus 5 pacientes
+OK    Abre el expediente de su paciente (3)
+OK    No abre el expediente de otro terapeuta (1)  [Solo puedes ver el expediente de tus pacientes asignados.]
+OK    No abre una sesion de otro terapeuta  [Solo puedes ver tus propias sesiones.]
+OK    Abre el cuestionario de su paciente
+OK    Rechaza un cuestionario incompleto  [Contesta todas las preguntas.]
+OK    Rechaza intensidad emocional fuera de 1 a 10  [Elige un estado y una intensidad del 1 al 10.]
+OK    No entra al tablero
+--- Administrador
+OK    El tablero abre con 4 graficas
+OK    Descarga el reporte de sesiones en CSV
+OK    El reporte no trae nombres de pacientes
+OK    Descarga el reporte de adherencia
+OK    La bitacora abre
+OK    Consulta INNER JOIN (5 tablas)
+OK    Consulta LEFT JOIN
+OK    Consulta RIGHT JOIN
+OK    Consulta FULL OUTER JOIN
+OK    Consulta CROSS JOIN
+OK    Consulta SELF JOIN
+OK    Consulta COUNT, SUM, AVG, MIN, MAX
+OK    Consulta Subconsulta
+OK    Consulta Subconsulta NOT IN
+OK    Consulta CTE (WITH)
+OK    Consulta ROW_NUMBER, RANK y DENSE_RANK
+OK    Consulta LAG, LEAD y AVG OVER
+OK    Consulta SUM OVER
+OK    Una consulta que no esta en la lista da 404
+OK    Un expediente que no existe da 404
+
+38 de 38 pruebas correctas

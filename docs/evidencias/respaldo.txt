@@ -1,0 +1,31 @@
+== 1. Respaldo (./respaldo.sh) ==
+Respaldo listo en ~/respaldos/2026-11-30_2337
+~/respaldos/2026-11-30_2337:
+total 320
+drwxr-xr-x. 3 evega evega     53 Nov 30 23:37 .
+drwxr-xr-x. 4 evega evega     52 Nov 30 23:37 ..
+drwxr-xr-x. 3 evega evega     18 Nov 30 23:37 mongo
+-rw-r--r--. 1 evega evega 325011 Nov 30 23:37 postgres_terapia_final.sql
+
+~/respaldos/2026-11-30_2337/mongo/alma:
+total 300
+drwxr-xr-x. 2 evega evega   4096 Nov 30 23:37 .
+drwxr-xr-x. 3 evega evega     18 Nov 30 23:37 ..
+-rw-r--r--. 1 evega evega 215332 Nov 30 23:37 aplicaciones_cuestionario.bson
+-rw-r--r--. 1 evega evega    192 Nov 30 23:37 aplicaciones_cuestionario.metadata.json
+-rw-r--r--. 1 evega evega  56490 Nov 30 23:37 bitacoras_emocionales.bson
+-rw-r--r--. 1 evega evega    188 Nov 30 23:37 bitacoras_emocionales.metadata.json
+-rw-r--r--. 1 evega evega   4171 Nov 30 23:37 cuestionarios.bson
+-rw-r--r--. 1 evega evega    180 Nov 30 23:37 cuestionarios.metadata.json
+-rw-r--r--. 1 evega evega      0 Nov 30 23:37 notas_sesion.bson
+-rw-r--r--. 1 evega evega    179 Nov 30 23:37 notas_sesion.metadata.json
+-rw-r--r--. 1 evega evega     51 Nov 30 23:37 prelude.json
+
+== 2. Recuperacion de PostgreSQL en una base nueva y vacia (terapia_restaurada) ==
+base | pacientes | sesiones | procedimientos | triggers | vistas
+terapia_final | 40 | 878 | 23 | 5 | 18
+terapia_restaurada | 40 | 878 | 23 | 5 | 18
+
+== 3. Recuperacion de MongoDB en otra base (alma_restaurada) ==
+alma             aplicaciones_cuestionario=224, bitacoras_emocionales=192, cuestionarios=2, notas_sesion=0
+alma_restaurada  aplicaciones_cuestionario=224, bitacoras_emocionales=192, cuestionarios=2, notas_sesion=0

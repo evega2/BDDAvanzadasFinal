@@ -153,6 +153,61 @@
 </section>
 {% endif %}
 
+
+{% if Actividades is not none %}
+<section class="panel">
+  <div class="panel-titulo"><h2>Nota de la sesión (SOAP)</h2></div>
+  {% if Nota is none %}
+    {% if Sesion[8] == 'en_curso' or Sesion[8] == 'cerrada' %}
+    <p class="nota">Pega la transcripción de la sesión (simulada). El borrador se arma con lo que dice el paciente
+      (líneas que empiezan con "Paciente:") y con los datos de la sesión: actividades, objetivos, acuerdos,
+      último registro emocional y última escala. El terapeuta lo revisa antes de aprobarlo.</p>
+    <form action="/genera_nota" method="POST">
+      <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+      <textarea name="transcripcion" rows="6" placeholder="Terapeuta: ¿Cómo estuvo tu semana?&#10;Paciente: Mejor, pude dormir más horas.&#10;Paciente: Me puse nervioso en el trabajo el martes."></textarea>
+      <p><button type="submit">Generar borrador SOAP</button></p>
+    </form>
+    {% else %}
+    <p class="vacio">La nota se genera cuando la sesión está en curso o cerrada.</p>
+    {% endif %}
+  {% else %}
+    {% set ultima = Nota['versiones'][-1] %}
+    {% if Nota['estado'] == 'borrador' %}
+    <p><span class="insignia pendiente">Borrador</span> <span class="nota">Versión {{ ultima['numero'] }} · {{ ultima['origen'] }} · {{ ultima['usuario'] }}</span></p>
+    <form action="/guarda_nota" method="POST">
+      <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+      <p><label for="subjetivo"><b>S · Subjetivo</b> (lo que refiere el paciente)</label><br>
+        <textarea id="subjetivo" name="subjetivo" rows="3">{{ ultima['soap']['subjetivo'] }}</textarea></p>
+      <p><label for="objetivo"><b>O · Objetivo</b> (lo observado y medido)</label><br>
+        <textarea id="objetivo" name="objetivo" rows="5">{{ ultima['soap']['objetivo'] }}</textarea></p>
+      <p><label for="analisis"><b>A · Análisis</b> (avance de los objetivos)</label><br>
+        <textarea id="analisis" name="analisis" rows="4">{{ ultima['soap']['analisis'] }}</textarea></p>
+      <p><label for="plan"><b>P · Plan</b> (acuerdos y próxima acción)</label><br>
+        <textarea id="plan" name="plan" rows="4">{{ ultima['soap']['plan'] }}</textarea></p>
+      <button type="submit" class="secundario">Guardar nueva versión</button>
+    </form>
+    <form action="/aprueba_nota" method="POST" class="en-linea">
+      <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+      <p><button type="submit">Aprobar nota</button> <span class="nota">Una vez aprobada ya no se puede modificar.</span></p>
+    </form>
+    {% else %}
+    <p><span class="insignia logrado">Aprobada</span> <span class="nota">por {{ Nota['aprobada_por'] }} el {{ Nota['fecha_aprobacion'].strftime('%d/%m/%Y %H:%M') }}</span></p>
+    <table class="tabla-form">
+      <tr><td>S · Subjetivo</td><td style="white-space: pre-line">{{ ultima['soap']['subjetivo'] }}</td></tr>
+      <tr><td>O · Objetivo</td><td style="white-space: pre-line">{{ ultima['soap']['objetivo'] }}</td></tr>
+      <tr><td>A · Análisis</td><td style="white-space: pre-line">{{ ultima['soap']['analisis'] }}</td></tr>
+      <tr><td>P · Plan</td><td style="white-space: pre-line">{{ ultima['soap']['plan'] }}</td></tr>
+    </table>
+    {% endif %}
+    <p class="nota">Historial de versiones:
+      {% for version in Nota['versiones'] %}v{{ version['numero'] }} ({{ version['fecha'].strftime('%d/%m %H:%M') }}, {{ version['usuario'] }}){% if not loop.last %} · {% endif %}{% endfor %}</p>
+    {% if Nota['transcripcion'] %}
+    <details><summary class="nota">Ver transcripción</summary><p style="white-space: pre-line">{{ Nota['transcripcion'] }}</p></details>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
 </div>
 </body>
 </html>

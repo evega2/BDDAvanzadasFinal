@@ -899,9 +899,14 @@ def sesion(id_sesion):
     cur.close()
     conexion.close()
 
+  # Nota SOAP de la sesion (MongoDB), si ya existe
+  Nota = None
+  if ve_clinico():
+    Nota = mongo.notas_sesion.find_one({'id_sesion': id_sesion})
+
   return render_template('sesion.html', Sesion=Sesion, Estados=obtener_estados_sesion(),
                          Modalidades=obtener_modalidades(), Actividades=Actividades,
-                         Objetivos=Objetivos, Hoy=date.today().isoformat())
+                         Objetivos=Objetivos, Hoy=date.today().isoformat(), Nota=Nota)
 
 
 # Revisa que el usuario pueda registrar informacion clinica en esa sesion:
@@ -949,6 +954,144 @@ def registra_acuerdo():
   else:
     ejecutar("CALL sp_insertaacuerdo(%s, %s, %s)",
              (id_sesion, descripcion, request.form['fecha_limite']), 'Acuerdo registrado.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+# Nota de sesion SOAP (MongoDB): Subjetivo, Objetivo, Analisis y Plan.
+#
+# Algoritmo de resumen (simulado, sin IA real): arma un borrador con los datos estructurados
+#   S = motivo de la sesion + lo que dice el paciente en la transcripcion (lineas "Paciente:")
+#   O = actividades de la sesion (PostgreSQL) + ultimo registro emocional y ultima escala (MongoDB)
+#   A = avance de cada objetivo del plan (PostgreSQL, fn_porcentaje_avance)
+#   P = acuerdos de esta sesion (PostgreSQL)
+# El terapeuta lo revisa, puede guardar nuevas versiones y al final lo aprueba; aprobada ya no cambia.
+def borrador_soap(Sesion, transcripcion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_actividadessesion(%s, NULL)", (Sesion[0],))
+  cur.execute("FETCH ALL FROM cursor_actividades")
+  Actividades = cur.fetchall()
+  cur.execute("CALL sp_objetivospaciente(%s, NULL)", (Sesion[10],))
+  cur.execute("FETCH ALL FROM cursor_objetivos")
+  Objetivos = cur.fetchall()
+  cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (Sesion[10],))
+  cur.execute("FETCH ALL FROM cursor_acuerdos")
+  Acuerdos = cur.fetchall()
+  cur.close()
+  conexion.close()
+
+  dice = []
+  for linea in transcripcion.splitlines():
+    if linea.strip().lower().startswith('paciente:'):
+      dice.append(linea.strip()[9:].strip())
+  subjetivo = 'Motivo de la sesión: ' + (Sesion[7] or 'seguimiento') + '.'
+  if dice:
+    subjetivo = subjetivo + ' El paciente refiere: ' + ' '.join(dice)
+
+  objetivo = 'Actividades realizadas:'
+  for actividad in Actividades:
+    objetivo = objetivo + '\n- ' + actividad[0]
+  if not Actividades:
+    objetivo = objetivo + ' ninguna registrada.'
+  ultima_bitacora = mongo.bitacoras_emocionales.find_one({'id_paciente': Sesion[10]}, sort=[('fecha', -1)])
+  if ultima_bitacora:
+    objetivo = objetivo + '\nÚltimo registro emocional: ' + ultima_bitacora['estado'] + ', ' \
+               + str(ultima_bitacora['intensidad']) + '/10 (' + ultima_bitacora['fecha'].strftime('%d/%m/%Y') + ').'
+  ultima_escala = mongo.aplicaciones_cuestionario.find_one({'id_paciente': Sesion[10]}, sort=[('fecha', -1)])
+  if ultima_escala:
+    objetivo = objetivo + '\nÚltima escala ' + ultima_escala['cuestionario'] + ': ' + str(ultima_escala['puntuacion']) \
+               + ' de ' + str(ultima_escala['puntuacion_maxima']) + ' (' + ultima_escala['resultado'] + ').'
+
+  analisis = 'Avance de los objetivos del plan:'
+  for objetivo_plan in Objetivos:
+    analisis = analisis + '\n- ' + objetivo_plan[1] + ': ' + str(objetivo_plan[6]) + ' % (' + objetivo_plan[8] + ')'
+  if not Objetivos:
+    analisis = analisis + ' no tiene plan vigente.'
+
+  plan = 'Acuerdos de esta sesión:'
+  for acuerdo in Acuerdos:
+    if acuerdo[1] == Sesion[1]:
+      plan = plan + '\n- ' + acuerdo[0] + ' (para el ' + (acuerdo[2] or '-') + ')'
+  plan = plan + '\nPróxima acción: programar la siguiente sesión de seguimiento.'
+
+  return {'subjetivo': subjetivo, 'objetivo': objetivo, 'analisis': analisis, 'plan': plan}
+
+
+@app.route('/genera_nota', methods=['POST'])
+def genera_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  Sesion = sesion_clinica(id_sesion)
+  if Sesion is None:
+    flash('Solo puedes escribir notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  if Sesion[8] not in ['en_curso', 'cerrada']:
+    flash('La nota se genera cuando la sesión está en curso o cerrada.', 'error')
+    return redirect(url_for('sesion', id_sesion=id_sesion))
+  if mongo.notas_sesion.find_one({'id_sesion': id_sesion}) is not None:
+    flash('La sesión ya tiene nota.', 'error')
+    return redirect(url_for('sesion', id_sesion=id_sesion))
+
+  transcripcion = request.form['transcripcion'].strip()
+  mongo.notas_sesion.insert_one({
+    'id_sesion': id_sesion,
+    'id_paciente': Sesion[10],
+    'codigo_paciente': Sesion[12],
+    'estado': 'borrador',
+    'transcripcion': transcripcion,
+    'versiones': [{'numero': 1, 'fecha': datetime.now(), 'usuario': session['usuario'],
+                   'origen': 'Borrador automático', 'soap': borrador_soap(Sesion, transcripcion)}]
+  })
+  flash('Borrador SOAP generado. Revísalo antes de aprobarlo.', 'exito')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+# Cada vez que el terapeuta corrige la nota se agrega una version nueva ($push); las anteriores se conservan.
+# El filtro estado = 'borrador' hace que una nota aprobada no se pueda cambiar.
+@app.route('/guarda_nota', methods=['POST'])
+def guarda_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes escribir notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  Nota = mongo.notas_sesion.find_one({'id_sesion': id_sesion})
+  if Nota is None:
+    return no_encontrado()
+
+  soap = {'subjetivo': request.form['subjetivo'].strip(), 'objetivo': request.form['objetivo'].strip(),
+          'analisis': request.form['analisis'].strip(), 'plan': request.form['plan'].strip()}
+  version = {'numero': len(Nota['versiones']) + 1, 'fecha': datetime.now(), 'usuario': session['usuario'],
+             'origen': 'Edición del terapeuta', 'soap': soap}
+  resultado = mongo.notas_sesion.update_one({'id_sesion': id_sesion, 'estado': 'borrador'},
+                                            {'$push': {'versiones': version}})
+  if resultado.matched_count == 0:
+    flash('La nota ya está aprobada y no se puede modificar.', 'error')
+  else:
+    flash('Nota guardada (versión ' + str(version['numero']) + ').', 'exito')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/aprueba_nota', methods=['POST'])
+def aprueba_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes aprobar notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  resultado = mongo.notas_sesion.update_one(
+    {'id_sesion': id_sesion, 'estado': 'borrador'},
+    {'$set': {'estado': 'aprobada', 'aprobada_por': session['usuario'], 'fecha_aprobacion': datetime.now()}})
+  if resultado.matched_count == 0:
+    flash('La nota no existe o ya estaba aprobada.', 'error')
+  else:
+    flash('Nota aprobada: ya no se puede modificar.', 'exito')
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 

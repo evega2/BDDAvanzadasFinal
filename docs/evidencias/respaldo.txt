@@ -1,13 +1,13 @@
 == 1. Respaldo (./respaldo.sh) ==
-Respaldo listo en ~/respaldos/2026-11-30_2337
-~/respaldos/2026-11-30_2337:
+Respaldo listo en ~/respaldos/2026-11-30_1737
+~/respaldos/2026-11-30_1737:
 total 320
 drwxr-xr-x. 3 evega evega     53 Nov 30 23:37 .
-drwxr-xr-x. 4 evega evega     52 Nov 30 23:37 ..
+drwxr-xr-x. 5 evega evega     75 Nov 30 23:37 ..
 drwxr-xr-x. 3 evega evega     18 Nov 30 23:37 mongo
 -rw-r--r--. 1 evega evega 325011 Nov 30 23:37 postgres_terapia_final.sql
 
-~/respaldos/2026-11-30_2337/mongo/alma:
+~/respaldos/2026-11-30_1737/mongo/alma:
 total 300
 drwxr-xr-x. 2 evega evega   4096 Nov 30 23:37 .
 drwxr-xr-x. 3 evega evega     18 Nov 30 23:37 ..

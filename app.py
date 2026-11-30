@@ -123,11 +123,24 @@ def login():
   session['usuario'] = usuario
   session['rol'] = Datos[2]
   session['id_terapeuta'] = Datos[3]
+  registrar_acceso('LOGIN')
   return redirect(url_for('principal'))
+
+
+# Anota en la bitacora la entrada o salida del usuario de la sesion (sp_registraacceso)
+def registrar_acceso(operacion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_registraacceso(%s, %s)", (session['id_usuario'], operacion))
+  conexion.commit()
+  cur.close()
+  conexion.close()
 
 
 @app.route('/logout', methods=['POST'])
 def logout():
+  if 'id_usuario' in session:
+    registrar_acceso('LOGOUT')
   session.clear()
   flash('Sesión cerrada.', 'exito')
   return redirect(url_for('login'))
@@ -718,3 +731,25 @@ def consultas():
 
   # Consulta[4] son los titulos de las columnas de la vista
   return render_template('consultas.html', Consultas=CONSULTAS, Consulta=Consulta, Filas=Filas)
+
+
+# Bitacora: quien hizo cada operacion (solo el administrador)
+@app.route('/bitacora')
+def bitacora():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  tabla = request.args.get('tabla') or None
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("CALL sp_obtenerbitacora(%s, NULL)", (tabla,))
+  cur.execute("FETCH ALL FROM cursor_bitacora")
+  Movimientos = cur.fetchall()
+
+  cur.close()
+  conexion.close()
+
+  return render_template('bitacora.html', Movimientos=Movimientos, Filtro=tabla,
+                         Tablas=['pacientes', 'sesiones', 'usuarios'])

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora" class="activo">Bitácora</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <span class="usuario">{{ session['usuario'] }}</span>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <h1>Bitácora</h1>
+    <p class="subtitulo">Quién hizo cada operación. Los cambios los anotan los triggers; las entradas y salidas, el login. Últimos 200 movimientos.</p>
+  </div>
+</div>
+
+<form action="/bitacora" method="GET" class="filtros">
+  <select name="tabla">
+    <option value="">Todas las tablas</option>
+    {% for tabla in Tablas %}
+    <option value="{{ tabla }}" {% if Filtro == tabla %}selected{% endif %}>{{ tabla }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="secundario">Filtrar</button>
+  {% if Filtro %}<a href="/bitacora">Limpiar</a>{% endif %}
+</form>
+
+{% if not Movimientos %}
+<p class="vacio">No hay movimientos.</p>
+{% else %}
+<div class="tabla-movil">
+<table>
+  <tr><th>Fecha</th><th>Usuario</th><th>Rol</th><th>Tabla</th><th>Operación</th><th>Detalle</th></tr>
+  {% for movimiento in Movimientos %}
+  <tr>
+    <td class="sin-salto">{{ movimiento[0] }}</td>
+    <td>{{ movimiento[1] }}</td>
+    <td>{{ movimiento[2] or '-' }}</td>
+    <td>{{ movimiento[3] }}</td>
+    <td>{{ movimiento[4] }}</td>
+    <td>{{ movimiento[5] or '' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+
+</div>
+</body>
+</html>

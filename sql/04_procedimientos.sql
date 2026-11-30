@@ -565,3 +565,53 @@ BEGIN
     UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;
 END;
 $$;
+
+
+-- Bitacora
+
+-- Anota un inicio (LOGIN) o cierre (LOGOUT) de sesion; al entrar tambien guarda el ultimo acceso.
+-- Los cambios a pacientes y sesiones los anotan los triggers de 07_triggers.sql.
+CREATE PROCEDURE sp_registraacceso(
+   IN p_id_usuario BIGINT,
+   IN p_operacion VARCHAR(10)
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_operacion NOT IN ('LOGIN', 'LOGOUT') THEN
+        RAISE EXCEPTION 'Operación de acceso no válida: %', p_operacion;
+    END IF;
+
+    INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+    VALUES (p_id_usuario, 'usuarios', p_operacion, p_id_usuario,
+            CASE WHEN p_operacion = 'LOGIN' THEN 'Inicio de sesión' ELSE 'Cierre de sesión' END);
+
+    IF p_operacion = 'LOGIN' THEN
+        UPDATE usuarios SET ultimo_acceso = CURRENT_TIMESTAMP WHERE id_usuario = p_id_usuario;
+    END IF;
+END;
+$$;
+
+-- Ultimos 200 movimientos de la bitacora, del mas reciente al mas antiguo.
+-- p_tabla: pacientes, sesiones o usuarios (NULL = todas)
+CREATE PROCEDURE sp_obtenerbitacora(
+   IN p_tabla VARCHAR(50),
+   OUT p_bitacora REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_bitacora := 'cursor_bitacora';
+
+    OPEN p_bitacora FOR
+      SELECT to_char(b.fecha, 'DD/MM/YYYY HH24:MI'),
+             COALESCE(u.usuario, '(directo en la base)'),
+             r.nombre, b.tabla, b.operacion, b.detalle
+      FROM bitacora b
+      LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
+      LEFT JOIN roles r    ON r.id_rol = u.id_rol
+      WHERE p_tabla IS NULL OR b.tabla = p_tabla
+      ORDER BY b.fecha DESC, b.id_bitacora DESC
+      LIMIT 200;
+END;
+$$;

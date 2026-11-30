@@ -17,13 +17,19 @@ app.secret_key = os.environ['SECRET_KEY']
 
 
 def conectar():
-  return psycopg.connect(
+  conexion = psycopg.connect(
     host=DB_HOST,
     port=DB_PORT,
     dbname=DB_NAME,
     user=DB_USER,
     password=DB_PASSWORD
   )
+  # Le dice a la base que usuario esta conectado; los triggers de bitacora lo leen con fn_usuario_actual()
+  if 'id_usuario' in session:
+    cur = conexion.cursor()
+    cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id_usuario']),))
+    cur.close()
+  return conexion
 
 
 # Inicio de sesion, roles y manejo de errores

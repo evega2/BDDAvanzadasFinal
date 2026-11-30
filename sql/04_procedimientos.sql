@@ -39,6 +39,23 @@ AS $$
        AND s.estado <> 'cancelada';
 $$;
 
+-- Sesiones por estado entre dos fechas, para la grafica de pastel del tablero
+-- (como fn_citas_genero del ejercicio de clase: una funcion que regresa una tabla)
+CREATE FUNCTION fn_sesiones_estado(
+   p_fecha_inicial DATE,
+   p_fecha_final DATE
+)
+RETURNS TABLE(estado TEXT, total BIGINT)
+LANGUAGE sql
+AS $$
+    SELECT e.texto::TEXT, COUNT(*)
+      FROM sesiones s
+      INNER JOIN estados_sesion e ON e.valor = s.estado
+     WHERE s.fecha_hora::DATE BETWEEN p_fecha_inicial AND p_fecha_final
+     GROUP BY e.texto
+     ORDER BY 2 DESC;
+$$;
+
 -- Un terapeuta solo puede ver a los pacientes que tiene asignados (caso activo).
 -- p_id_terapeuta NULL = el usuario no es terapeuta (administrador o recepcion) y puede ver a todos.
 CREATE FUNCTION fn_puede_ver_paciente(

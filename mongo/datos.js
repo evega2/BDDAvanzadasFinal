@@ -203,12 +203,15 @@ const estados = ["Ansioso", "Triste", "Cansado", "Tranquilo", "Contento", "Enoja
 const situaciones = ["Trabajo", "Familia", "Escuela", "Pareja", "Salud", "Amigos"];
 const etiquetas = [["trabajo", "estrés"], ["familia"], ["sueño"], ["ejercicio", "logro"], ["amigos"], ["discusión"]];
 
+// Intensidad tipica de cada estado: los estados dificiles se reportan mas intensos
+const base = { "Ansioso": 8, "Triste": 7, "Enojado": 7, "Cansado": 6, "Tranquilo": 4, "Contento": 3 };
+
 for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
-  // 6 registros, uno por semana; la intensidad va bajando en los pacientes que mejoran
+  // 6 registros, uno por semana; la intensidad baja en los pacientes que mejoran y sube en los que empeoran
   const empeora = id_paciente % 5 === 0;
   for (let k = 0; k < 6; k++) {
     const i = (id_paciente + k) % estados.length;
-    let intensidad = empeora ? 4 + k : 8 - k + (id_paciente % 2);
+    let intensidad = base[estados[i]] + (empeora ? Math.floor(k / 2) : -Math.floor(k / 3)) + (id_paciente % 2);
     if (intensidad > 10) intensidad = 10;
     if (intensidad < 1) intensidad = 1;
     db.bitacoras_emocionales.insertOne({

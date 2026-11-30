@@ -279,3 +279,26 @@ CREATE VIEW v_sesiones_acumuladas AS
   WHERE s.estado = 'cerrada'
   GROUP BY EXTRACT(YEAR FROM s.fecha_hora), EXTRACT(MONTH FROM s.fecha_hora), m.nombre
   ORDER BY anio, EXTRACT(MONTH FROM s.fecha_hora);
+
+
+-- Reportes
+
+-- Reporte de sesiones anonimizado: solo el codigo del paciente, nunca su nombre.
+-- Flask lo filtra por fechas y lo descarga como CSV desde el tablero.
+CREATE VIEW v_reporte_sesiones AS
+  SELECT p.codigo_paciente,
+         ar.nombre AS area,
+         s.fecha_hora::DATE AS fecha,
+         to_char(s.fecha_hora, 'HH24:MI') AS hora,
+         s.numero_sesion,
+         m.texto AS modalidad,
+         e.texto AS estado,
+         s.duracion_min
+  FROM sesiones s
+  INNER JOIN asignaciones a   ON a.id_asignacion = s.id_asignacion
+  INNER JOIN pacientes p      ON p.id_paciente = a.id_paciente
+  INNER JOIN terapeutas t     ON t.id_terapeuta = a.id_terapeuta
+  INNER JOIN areas ar         ON ar.id_area = t.id_area
+  INNER JOIN modalidades m    ON m.valor = s.modalidad
+  INNER JOIN estados_sesion e ON e.valor = s.estado
+  ORDER BY s.fecha_hora;

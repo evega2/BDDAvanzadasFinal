@@ -1,7 +1,9 @@
-from flask import Flask, request, render_template, redirect, url_for, session, flash
+from flask import Flask, request, render_template, redirect, url_for, session, flash, Response
 from werkzeug.security import check_password_hash
 from datetime import date, datetime
 import os
+import csv
+import io
 import psycopg
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
@@ -1224,3 +1226,112 @@ def bitacora():
 
   return render_template('bitacora.html', Movimientos=Movimientos, Filtro=tabla,
                          Tablas=['pacientes', 'sesiones', 'usuarios'])
+
+
+# Tablero ejecutivo (solo administrador): indicadores agregados con Highcharts, sin nombres de pacientes.
+# Igual que en el ejercicio de clase: la ruta arma los datos y la plantilla los pasa a Highcharts con tojson.
+def leer_fechas():
+  fecha_inicial = request.args.get('fecha_inicial', str(date.today().year) + '-01-01')
+  fecha_final = request.args.get('fecha_final', str(date.today().year) + '-12-31')
+  return fecha_inicial, fecha_final
+
+
+@app.route('/tablero')
+def tablero():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  fecha_inicial, fecha_final = leer_fechas()
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("SELECT * FROM v_indicadores")
+  Indicadores = cur.fetchone()
+
+  # Pastel: sesiones por estado entre las dos fechas (funcion fn_sesiones_estado)
+  cur.execute("SELECT * FROM fn_sesiones_estado(%s::date, %s::date)", (fecha_inicial, fecha_final))
+  datos_estados = [{'name': fila[0], 'y': fila[1]} for fila in cur.fetchall()]
+
+  # Columnas: sesiones cerradas por mes, de los anios que cubren las fechas (vista v_sesiones_acumuladas)
+  cur.execute("SELECT anio, mes, sesiones_cerradas FROM v_sesiones_acumuladas "
+              "WHERE anio BETWEEN EXTRACT(YEAR FROM %s::date) AND EXTRACT(YEAR FROM %s::date)",
+              (fecha_inicial, fecha_final))
+  meses = cur.fetchall()
+  categorias_meses = [fila[1] + ' ' + str(fila[0]) for fila in meses]
+  valores_meses = [fila[2] for fila in meses]
+
+  # Barras: adherencia por terapeuta (vista v_adherencia_terapeuta, hecha con una CTE)
+  cur.execute("SELECT terapeuta, adherencia_pct FROM v_adherencia_terapeuta")
+  adherencia = cur.fetchall()
+  categorias_terapeutas = [fila[0] for fila in adherencia]
+  valores_adherencia = [float(fila[1]) for fila in adherencia]
+
+  cur.close()
+  conexion.close()
+
+  # Columnas: intensidad emocional promedio por estado (MongoDB). Python suma y cuenta por estado.
+  suma = {}
+  cuenta = {}
+  for registro in mongo.bitacoras_emocionales.find({}, {'estado': 1, 'intensidad': 1}):
+    estado = registro['estado']
+    suma[estado] = suma.get(estado, 0) + registro['intensidad']
+    cuenta[estado] = cuenta.get(estado, 0) + 1
+  categorias_emociones = ESTADOS_EMOCIONALES
+  valores_emociones = []
+  for estado in categorias_emociones:
+    if cuenta.get(estado):
+      valores_emociones.append(round(suma[estado] / cuenta[estado], 1))
+    else:
+      valores_emociones.append(0)
+
+  return render_template('tablero.html', Indicadores=Indicadores, fecha_inicial=fecha_inicial,
+                         fecha_final=fecha_final, datos_estados=datos_estados,
+                         categorias_meses=categorias_meses, valores_meses=valores_meses,
+                         categorias_terapeutas=categorias_terapeutas, valores_adherencia=valores_adherencia,
+                         categorias_emociones=categorias_emociones, valores_emociones=valores_emociones)
+
+
+# Reportes descargables: se arma un CSV en memoria con el modulo csv y se regresa como archivo.
+# El '\ufeff' al inicio hace que Excel muestre bien los acentos.
+def respuesta_csv(nombre_archivo, encabezados, filas):
+  salida = io.StringIO()
+  escritor = csv.writer(salida)
+  escritor.writerow(encabezados)
+  escritor.writerows(filas)
+  return Response('\ufeff' + salida.getvalue(), mimetype='text/csv',
+                  headers={'Content-Disposition': 'attachment; filename=' + nombre_archivo})
+
+
+# Sesiones entre las fechas del filtro, anonimizadas (vista v_reporte_sesiones: solo el codigo del paciente)
+@app.route('/reporte_sesiones')
+def reporte_sesiones():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  fecha_inicial, fecha_final = leer_fechas()
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_reporte_sesiones WHERE fecha BETWEEN %s::date AND %s::date",
+              (fecha_inicial, fecha_final))
+  Filas = cur.fetchall()
+  cur.close()
+  conexion.close()
+  return respuesta_csv('sesiones_' + fecha_inicial + '_' + fecha_final + '.csv',
+                       ['Codigo paciente', 'Area', 'Fecha', 'Hora', 'Numero de sesion', 'Modalidad', 'Estado', 'Duracion (min)'],
+                       Filas)
+
+
+@app.route('/reporte_adherencia')
+def reporte_adherencia():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_adherencia_terapeuta")
+  Filas = cur.fetchall()
+  cur.close()
+  conexion.close()
+  return respuesta_csv('adherencia_terapeutas.csv',
+                       ['Terapeuta', 'Sesiones programadas', 'Sesiones asistidas', 'Adherencia %'], Filas)

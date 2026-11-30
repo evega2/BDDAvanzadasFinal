@@ -405,3 +405,9 @@ pre {
 
 /* Campo numerico corto dentro de una tabla (registrar avance) */
 .corto { width: 90px; min-width: 0; }
+
+/* Tablero: graficas de Highcharts en dos columnas */
+.graficas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.graficas .panel { margin: 0; }
+.grafica { height: 320px; }
+@media (max-width: 800px) { .graficas { grid-template-columns: 1fr; } }

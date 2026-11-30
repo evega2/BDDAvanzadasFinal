@@ -798,9 +798,15 @@ CONSULTAS = [
   ('v_adherencia_terapeuta', 'CTE (WITH)', 'Adherencia por terapeuta',
    'Dos consultas con nombre (programadas y asistidas) que se usan como tablas en la consulta final.',
    ['Terapeuta', 'Programadas', 'Asistidas', 'Adherencia %']),
-  ('v_ranking_terapeutas', 'ROW_NUMBER y RANK', 'Ranking de terapeutas (90 días)',
-   'ROW_NUMBER numera las filas; RANK repite el lugar cuando dos terapeutas empatan.',
-   ['ROW_NUMBER', 'RANK', 'Terapeuta', 'Área', 'Sesiones cerradas']),
+  ('v_ranking_terapeutas', 'ROW_NUMBER, RANK y DENSE_RANK', 'Ranking de terapeutas (90 días)',
+   'ROW_NUMBER numera las filas; RANK repite el lugar en un empate y se salta los siguientes (1, 2, 2, 4); DENSE_RANK repite sin saltarse (1, 2, 2, 3).',
+   ['ROW_NUMBER', 'RANK', 'DENSE_RANK', 'Terapeuta', 'Área', 'Sesiones cerradas']),
+  ('v_evolucion_objetivos', 'LAG, LEAD y AVG OVER', 'Evolución de cada objetivo',
+   'Por cada objetivo (PARTITION BY) y en orden de fecha: LAG trae el valor anterior, LEAD el siguiente y AVG OVER el promedio acumulado. Solo el código del paciente.',
+   ['Código', 'Objetivo', 'Fecha', 'Valor', 'Anterior', 'Cambio', 'Siguiente', 'Promedio acumulado']),
+  ('v_sesiones_acumuladas', 'SUM OVER', 'Sesiones cerradas por mes y acumulado',
+   'GROUP BY cuenta las sesiones de cada mes y SUM(...) OVER (ORDER BY mes) las va sumando mes tras mes.',
+   ['Año', 'Mes', 'Sesiones cerradas', 'Acumulado']),
 ]
 
 

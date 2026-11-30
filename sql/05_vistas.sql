@@ -228,10 +228,12 @@ CREATE VIEW v_adherencia_terapeuta AS
   ORDER BY adherencia_pct DESC;
 
 -- Funciones de ventana: ranking de terapeutas por sesiones cerradas en los ultimos 90 dias.
--- ROW_NUMBER numera las filas 1, 2, 3...; RANK repite el lugar cuando hay empate.
+-- ROW_NUMBER numera las filas 1, 2, 3...; RANK repite el lugar cuando hay empate y se salta
+-- los siguientes (1, 2, 2, 4); DENSE_RANK tambien repite pero no se salta (1, 2, 2, 3).
 CREATE VIEW v_ranking_terapeutas AS
   SELECT ROW_NUMBER() OVER (ORDER BY COUNT(s.id_sesion) DESC, t.apellidos) AS fila,
          RANK()       OVER (ORDER BY COUNT(s.id_sesion) DESC) AS lugar,
+         DENSE_RANK() OVER (ORDER BY COUNT(s.id_sesion) DESC) AS lugar_denso,
          t.nombres || ' ' || t.apellidos AS terapeuta,
          ar.nombre AS area,
          COUNT(s.id_sesion) AS sesiones
@@ -243,3 +245,37 @@ CREATE VIEW v_ranking_terapeutas AS
                           AND s.fecha_hora >= CURRENT_DATE - 90
   GROUP BY t.id_terapeuta, t.nombres, t.apellidos, ar.nombre
   ORDER BY fila;
+
+-- Funciones de ventana LAG, LEAD y AVG OVER: evolucion de cada objetivo a lo largo del tiempo.
+-- PARTITION BY separa los avances por objetivo y ORDER BY los ordena por fecha.
+-- LAG = el valor del avance anterior, LEAD = el del siguiente, AVG OVER = promedio acumulado.
+-- Solo el codigo del paciente, sin su nombre.
+CREATE VIEW v_evolucion_objetivos AS
+  SELECT p.codigo_paciente,
+         o.descripcion AS objetivo,
+         to_char(av.fecha, 'DD/MM/YYYY') AS fecha,
+         av.valor_observado AS valor,
+         LAG(av.valor_observado)  OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha) AS anterior,
+         av.valor_observado - LAG(av.valor_observado) OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha) AS cambio,
+         LEAD(av.valor_observado) OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha) AS siguiente,
+         ROUND(AVG(av.valor_observado) OVER (PARTITION BY av.id_objetivo ORDER BY av.fecha), 2) AS promedio_acumulado
+  FROM avances_objetivo av
+  INNER JOIN objetivos o            ON o.id_objetivo = av.id_objetivo
+  INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+  INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+  INNER JOIN pacientes p            ON p.id_paciente = a.id_paciente
+  ORDER BY p.codigo_paciente, o.id_objetivo, av.fecha;
+
+-- Funcion de ventana SUM OVER: sesiones cerradas por mes y el total acumulado.
+-- Primero GROUP BY cuenta las sesiones de cada mes; despues SUM(...) OVER (ORDER BY mes)
+-- va sumando esos conteos mes tras mes.
+CREATE VIEW v_sesiones_acumuladas AS
+  SELECT EXTRACT(YEAR FROM s.fecha_hora)::INTEGER AS anio,
+         m.nombre AS mes,
+         COUNT(*) AS sesiones_cerradas,
+         SUM(COUNT(*)) OVER (ORDER BY EXTRACT(YEAR FROM s.fecha_hora), EXTRACT(MONTH FROM s.fecha_hora)) AS acumulado
+  FROM sesiones s
+  INNER JOIN meses m ON m.numero = EXTRACT(MONTH FROM s.fecha_hora)
+  WHERE s.estado = 'cerrada'
+  GROUP BY EXTRACT(YEAR FROM s.fecha_hora), EXTRACT(MONTH FROM s.fecha_hora), m.nombre
+  ORDER BY anio, EXTRACT(MONTH FROM s.fecha_hora);

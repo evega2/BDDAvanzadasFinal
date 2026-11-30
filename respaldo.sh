@@ -11,7 +11,8 @@
 #     mongorestore --uri="$MONGO_URI" --drop ~/respaldos/<fecha>/mongo
 set -e
 
-CARPETA=~/respaldos/$(date +%Y-%m-%d_%H%M)
+# Hora de Mexico en el nombre de la carpeta (la VM usa UTC)
+CARPETA=~/respaldos/$(TZ=America/Monterrey date +%Y-%m-%d_%H%M)
 mkdir -p "$CARPETA"
 
 # PostgreSQL: pg_dump genera un archivo .sql con las tablas, los datos, los procedimientos,

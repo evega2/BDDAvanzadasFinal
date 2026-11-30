@@ -1,3 +1,61 @@
+-- Funciones: solo consultan y regresan un valor, por eso son funciones y no procedimientos
+
+-- Porcentaje de avance de un objetivo:
+--   (valor actual - valor inicial) / (meta - valor inicial) * 100
+-- Sirve igual si la meta es bajar un indicador: arriba y abajo quedan negativos y el
+-- resultado sale positivo. Se limita a 0..100 y si aun no hay valor actual el avance es 0.
+-- La meta nunca es igual al valor inicial (chk_objetivos_meta), asi que no se divide entre cero.
+CREATE FUNCTION fn_porcentaje_avance(
+   p_valor_inicial NUMERIC,
+   p_valor_actual NUMERIC,
+   p_valor_meta NUMERIC
+)
+RETURNS NUMERIC
+LANGUAGE sql
+AS $$
+    SELECT CASE
+             WHEN p_valor_actual IS NULL THEN 0
+             ELSE LEAST(100, GREATEST(0,
+                    ROUND((p_valor_actual - p_valor_inicial) / (p_valor_meta - p_valor_inicial) * 100, 1)))
+           END;
+$$;
+
+-- Adherencia de un paciente: sesiones asistidas (cerradas) entre sesiones programadas que ya
+-- pasaron (sin contar las canceladas), por 100. NULL si todavia no tiene sesiones pasadas.
+CREATE FUNCTION fn_adherencia(
+   p_id_paciente BIGINT
+)
+RETURNS NUMERIC
+LANGUAGE sql
+AS $$
+    SELECT CASE
+             WHEN COUNT(*) = 0 THEN NULL
+             ELSE ROUND(SUM(CASE WHEN s.estado = 'cerrada' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1)
+           END
+      FROM sesiones s
+      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente
+       AND s.fecha_hora <= CURRENT_TIMESTAMP
+       AND s.estado <> 'cancelada';
+$$;
+
+-- Un terapeuta solo puede ver a los pacientes que tiene asignados (caso activo).
+-- p_id_terapeuta NULL = el usuario no es terapeuta (administrador o recepcion) y puede ver a todos.
+CREATE FUNCTION fn_puede_ver_paciente(
+   p_id_terapeuta BIGINT,
+   p_id_paciente BIGINT
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+AS $$
+    SELECT p_id_terapeuta IS NULL
+        OR EXISTS (SELECT 1 FROM asignaciones
+                    WHERE id_paciente = p_id_paciente
+                      AND id_terapeuta = p_id_terapeuta
+                      AND estado = 'activa');
+$$;
+
+
 -- Inicio de sesion
 
 -- La contraseña se compara en Flask con check_password_hash: aqui solo se lee el hash
@@ -68,7 +126,7 @@ BEGIN
              p.estado, p.codigo_paciente,
              a.id_terapeuta, t.nombres || ' ' || t.apellidos,
              e.texto, EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER,
-             g.texto
+             g.texto, fn_adherencia(p.id_paciente)
       FROM pacientes p
       LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta

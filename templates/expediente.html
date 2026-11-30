@@ -43,7 +43,8 @@
   <div>
     <p class="migas"><a href="/pacientes">Pacientes</a> / {{ Paciente[11] }}</p>
     <h1>{{ Paciente[1] }} {{ Paciente[2] }} <span class="insignia {{ Paciente[10] }}">{{ Paciente[14] }}</span></h1>
-    <p class="subtitulo">{{ Paciente[15] }} años · {% if Paciente[13] %}Atiende {{ Paciente[13] }}{% else %}Sin terapeuta asignado{% endif %}</p>
+    <p class="subtitulo">{{ Paciente[15] }} años · {% if Paciente[13] %}Atiende {{ Paciente[13] }}{% else %}Sin terapeuta asignado{% endif %}
+      · Adherencia: {% if Paciente[17] is not none %}{{ Paciente[17] }} %{% else %}sin sesiones pasadas{% endif %}</p>
   </div>
   {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') and Paciente[10] == 'activo' %}
   <div class="acciones">

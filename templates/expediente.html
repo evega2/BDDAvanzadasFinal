@@ -87,6 +87,42 @@
 </section>
 </div>
 
+{% if Seguimiento is not none %}
+<section class="panel">
+  <div class="panel-titulo"><h2>Cuestionarios y seguimiento longitudinal</h2></div>
+  <p class="nota">Las aplicaciones se guardan en MongoDB. Cada una se compara con la anterior y con la primera; "relevante" = el cambio llega al umbral del cuestionario.</p>
+  {% for cuestionario, filas in Seguimiento %}
+  <h3>{{ cuestionario['nombre'] }} <span class="nota">v{{ cuestionario['version'] }} · máximo {{ cuestionario['puntuacion_maxima'] }} · {% if cuestionario['direccion'] == 'menor_es_mejor' %}menor es mejor{% else %}mayor es mejor{% endif %}</span></h3>
+  {% if Paciente[10] == 'activo' %}
+  <p><a class="boton secundario" href="/cuestionario/{{ Paciente[0] }}/{{ cuestionario['_id'] }}">Aplicar {{ cuestionario['_id'] }}</a></p>
+  {% endif %}
+  {% if not filas %}
+  <p class="vacio">Todavía no se ha aplicado.</p>
+  {% else %}
+  <div class="tabla-movil">
+  <table class="lista">
+    <tr><th>Fecha</th><th>Puntuación</th><th>Resultado</th><th>Contra la anterior</th><th>Contra la primera</th><th>Tendencia</th><th>Aplicó</th></tr>
+    {% for fila in filas %}
+    <tr>
+      <td class="sin-salto">{{ fila['fecha'] }}</td>
+      <td>{{ fila['puntuacion'] }}</td>
+      <td>{{ fila['resultado'] }}</td>
+      <td class="sin-salto">{% if fila['cambio_anterior'] is not none %}{{ '%+d' % fila['cambio_anterior'] }}{% if fila['pct_anterior'] is not none %} ({{ '%+.1f' % fila['pct_anterior'] }} %){% endif %}{% else %}-{% endif %}</td>
+      <td class="sin-salto">{% if fila['cambio_primera'] is not none %}{{ '%+d' % fila['cambio_primera'] }}{% if fila['pct_primera'] is not none %} ({{ '%+.1f' % fila['pct_primera'] }} %){% endif %}{% else %}primera{% endif %}</td>
+      <td>{% if fila['tendencia'] == 'Mejora' %}<span class="insignia logrado">Mejora</span>{% elif fila['tendencia'] == 'Empeora' %}<span class="insignia no_asistio">Empeora</span>{% else %}{{ fila['tendencia'] }}{% endif %}
+          {% if fila['relevante'] %}<span class="insignia pendiente">Cambio relevante</span>{% endif %}</td>
+      <td>{{ fila['responsable'] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% set total = filas | sum(attribute='puntuacion') %}
+  <p class="nota">Aplicaciones: {{ filas | length }} · promedio: {{ '%.1f' % (total / (filas | length)) }} · última: {{ filas[-1]['resultado'] }}</p>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if Objetivos is not none %}
 {# Objetivo: [0] id, [1] descripcion, [2] indicador, [3] inicial, [4] actual, [5] meta, [6] % avance,
    [7] estado, [8] estado texto, [9] fecha objetivo, [10] objetivo general del plan, [11] revision del plan #}

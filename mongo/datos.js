@@ -144,11 +144,12 @@ const ebe = db.cuestionarios.findOne({ _id: "EBE-S" });
 const eah = db.cuestionarios.findOne({ _id: "EAH-S" });
 
 for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
-  // EBE-S: 4 aplicaciones, una cada 3 semanas. La mayoria mejora (baja); 1 de cada 5 empeora.
+  // EBE-S: 4 aplicaciones, una cada 3 semanas. La mayoria mejora (baja 2 puntos cada vez);
+  // 1 de cada 5 empeora 4 puntos cada vez, lo que llega al umbral de "cambio relevante".
   const empeora = id_paciente % 5 === 0;
   const inicio = 10 + (id_paciente % 6);              // entre 10 y 15
   for (let k = 0; k < 4; k++) {
-    let puntuacion = empeora ? inicio - 4 + 2 * k : inicio - 2 * k - (id_paciente % 2);
+    let puntuacion = empeora ? inicio - 8 + 4 * k : inicio - 2 * k - (id_paciente % 2);
     if (puntuacion < 0) puntuacion = 0;
     if (puntuacion > 18) puntuacion = 18;
     db.aplicaciones_cuestionario.insertOne({

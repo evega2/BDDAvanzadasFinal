@@ -436,8 +436,19 @@ def expediente(id_paciente):
 
   if Paciente is None:
     return no_encontrado()
+
+  # Seguimiento longitudinal de cuestionarios (MongoDB): las aplicaciones del paciente de cada
+  # cuestionario, de la primera a la ultima, con su cambio
+  Seguimiento = None
+  if ve_clinico():
+    Seguimiento = []
+    for cuestionario in mongo.cuestionarios.find({'activo': True}):
+      aplicaciones = list(mongo.aplicaciones_cuestionario.find(
+        {'id_paciente': id_paciente, 'cuestionario': cuestionario['_id']}).sort('fecha', 1))
+      Seguimiento.append((cuestionario, seguimiento(aplicaciones, cuestionario)))
+
   return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones,
-                         Objetivos=Objetivos, Acuerdos=Acuerdos)
+                         Objetivos=Objetivos, Acuerdos=Acuerdos, Seguimiento=Seguimiento)
 
 
 # Registra el valor observado de un objetivo (el trigger actualiza el objetivo)
@@ -452,6 +463,151 @@ def registra_avance():
     return redirect(url_for('pacientes'))
   ejecutar("CALL sp_registraavance(%s, %s, %s)",
            (id_paciente, request.form['id_objetivo'], request.form['valor']), 'Avance registrado.')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
+
+
+# Cuestionarios (MongoDB)
+
+def obtener_paciente(id_paciente):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_obtenerpaciente(%s, NULL)", (id_paciente,))
+  cur.execute("FETCH ALL FROM cursor_paciente")
+  Paciente = cur.fetchone()
+  cur.close()
+  conexion.close()
+  return Paciente
+
+
+# El resultado es el rango del cuestionario donde cae la puntuacion (los rangos vienen en el documento)
+def interpretar(cuestionario, puntuacion):
+  for rango in cuestionario['rangos']:
+    if rango['minimo'] <= puntuacion <= rango['maximo']:
+      return rango['resultado']
+  return 'Fuera de rango'
+
+
+# Algoritmo de cambio longitudinal: compara cada aplicacion contra la anterior y contra la primera.
+#   cambio = puntuacion actual - puntuacion anterior     cambio % = cambio / anterior * 100
+# Si la escala es "menor_es_mejor", bajar es mejorar. Un cambio es relevante cuando su tamano llega
+# al umbral que define el propio cuestionario (cambio_relevante).
+def seguimiento(aplicaciones, cuestionario):
+  filas = []
+  primera = None
+  anterior = None
+  for aplicacion in aplicaciones:
+    puntuacion = aplicacion['puntuacion']
+    fila = {'fecha': aplicacion['fecha'].strftime('%d/%m/%Y'), 'puntuacion': puntuacion,
+            'resultado': aplicacion['resultado'], 'responsable': aplicacion['responsable'],
+            'cambio_anterior': None, 'pct_anterior': None, 'cambio_primera': None, 'pct_primera': None,
+            'tendencia': '', 'relevante': False}
+    if anterior is None:
+      primera = puntuacion
+    else:
+      cambio = puntuacion - anterior
+      fila['cambio_anterior'] = cambio
+      fila['cambio_primera'] = puntuacion - primera
+      if anterior > 0:
+        fila['pct_anterior'] = round(cambio * 100 / anterior, 1)
+      if primera > 0:
+        fila['pct_primera'] = round((puntuacion - primera) * 100 / primera, 1)
+      if cuestionario['direccion'] == 'menor_es_mejor':
+        mejora = cambio < 0
+      else:
+        mejora = cambio > 0
+      if cambio == 0:
+        fila['tendencia'] = 'Sin cambio'
+      elif mejora:
+        fila['tendencia'] = 'Mejora'
+      else:
+        fila['tendencia'] = 'Empeora'
+      fila['relevante'] = abs(cambio) >= cuestionario['cambio_relevante']
+    anterior = puntuacion
+    filas.append(fila)
+  return filas
+
+
+# Formulario del cuestionario, armado con las preguntas y opciones del documento de MongoDB
+@app.route('/cuestionario/<int:id_paciente>/<clave>')
+def cuestionario(id_paciente, clave):
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes aplicar cuestionarios a tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Cuestionario = mongo.cuestionarios.find_one({'_id': clave, 'activo': True})
+  Paciente = obtener_paciente(id_paciente)
+  if Cuestionario is None or Paciente is None:
+    return no_encontrado()
+
+  # Sesiones del paciente (PostgreSQL) para ligar la aplicacion a una sesion
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s AND estado IN ('en_curso', 'cerrada') LIMIT 10",
+              (id_paciente,))
+  Sesiones = cur.fetchall()
+  cur.close()
+  conexion.close()
+
+  return render_template('cuestionario.html', Cuestionario=Cuestionario, Paciente=Paciente, Sesiones=Sesiones)
+
+
+# Algoritmo de puntuacion: recorre las preguntas, toma el valor de la opcion elegida, los suma
+# y busca el resultado en los rangos. Cada aplicacion se guarda como un documento nuevo.
+@app.route('/aplica_cuestionario', methods=['POST'])
+def aplica_cuestionario():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = int(request.form['id_paciente'])
+  clave = request.form['clave']
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes aplicar cuestionarios a tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Cuestionario = mongo.cuestionarios.find_one({'_id': clave, 'activo': True})
+  Paciente = obtener_paciente(id_paciente)
+  if Cuestionario is None or Paciente is None:
+    return no_encontrado()
+
+  puntuacion = 0
+  respuestas = []
+  for pregunta in Cuestionario['preguntas']:
+    # Cada pregunta llega como p1, p2, ... con el valor de la opcion elegida
+    texto = request.form.get('p' + str(pregunta['numero']), '')
+    opcion = None
+    for posible in pregunta['opciones']:
+      if str(posible['valor']) == texto:
+        opcion = posible
+    if opcion is None:
+      flash('Contesta todas las preguntas.', 'error')
+      return redirect(url_for('cuestionario', id_paciente=id_paciente, clave=clave))
+    puntuacion = puntuacion + opcion['valor']
+    respuestas.append({'numero': pregunta['numero'], 'pregunta': pregunta['texto'],
+                       'respuesta': opcion['texto'], 'valor': opcion['valor']})
+
+  resultado = interpretar(Cuestionario, puntuacion)
+  id_sesion = request.form.get('id_sesion') or None
+  if id_sesion:
+    id_sesion = int(id_sesion)
+
+  mongo.aplicaciones_cuestionario.insert_one({
+    'id_paciente': id_paciente,
+    'codigo_paciente': Paciente[11],
+    'id_sesion': id_sesion,
+    'cuestionario': Cuestionario['_id'],
+    'nombre': Cuestionario['nombre'],
+    'version': Cuestionario['version'],
+    'fecha': datetime.now(),
+    'respuestas': respuestas,
+    'puntuacion': puntuacion,
+    'puntuacion_maxima': Cuestionario['puntuacion_maxima'],
+    'resultado': resultado,
+    'responsable': session['usuario'],
+    'id_usuario': session['id_usuario']
+  })
+  flash('Cuestionario guardado: ' + str(puntuacion) + ' de ' + str(Cuestionario['puntuacion_maxima'])
+        + ' (' + resultado + ').', 'exito')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 

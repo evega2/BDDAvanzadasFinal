@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ Cuestionario["nombre"] }} · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+</head>
+<body>
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes" class="activo">Pacientes</a></li>
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <span class="usuario">{{ session['usuario'] }}</span>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="contenido">
+<p class="migas"><a href="/pacientes">Pacientes</a> / <a href="/expediente/{{ Paciente[0] }}">{{ Paciente[11] }}</a></p>
+<h1>{{ Cuestionario['nombre'] }}</h1>
+<p class="subtitulo">Versión {{ Cuestionario['version'] }} · {{ Paciente[1] }} {{ Paciente[2] }}</p>
+<p class="nota">{{ Cuestionario['interpretacion_academica'] }}</p>
+
+{# Las preguntas y sus opciones vienen del documento de MongoDB: otro cuestionario puede tener
+   distinto numero de preguntas y otras opciones sin cambiar esta plantilla #}
+<form action="/aplica_cuestionario" method="POST">
+  <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+  <input type="hidden" name="clave" value="{{ Cuestionario['_id'] }}">
+
+  <section class="panel">
+    <p><b>{{ Cuestionario['descripcion'] }}</b></p>
+    <table class="lista">
+      {% for pregunta in Cuestionario['preguntas'] %}
+      <tr>
+        <td>{{ pregunta['numero'] }}. {{ pregunta['texto'] }}</td>
+        <td>
+          {% for opcion in pregunta['opciones'] %}
+          <label class="sin-salto"><input type="radio" name="p{{ pregunta['numero'] }}" value="{{ opcion['valor'] }}" required> {{ opcion['texto'] }}</label>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  <table class="tabla-form">
+    <tr>
+      <td><label for="id_sesion">Sesión</label></td>
+      <td>
+        <select id="id_sesion" name="id_sesion">
+          <option value="">Sin sesión</option>
+          {% for sesion in Sesiones %}
+          <option value="{{ sesion[0] }}">Sesión {{ sesion[1] }} · {{ sesion[2] }} ({{ sesion[6] }})</option>
+          {% endfor %}
+        </select>
+      </td>
+    </tr>
+    <tr>
+      <td></td>
+      <td><button type="submit">Guardar y calcular</button> <a class="boton secundario" href="/expediente/{{ Paciente[0] }}">Cancelar</a></td>
+    </tr>
+  </table>
+</form>
+</div>
+</body>
+</html>

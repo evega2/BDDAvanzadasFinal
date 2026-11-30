@@ -447,8 +447,14 @@ def expediente(id_paciente):
         {'id_paciente': id_paciente, 'cuestionario': cuestionario['_id']}).sort('fecha', 1))
       Seguimiento.append((cuestionario, seguimiento(aplicaciones, cuestionario)))
 
+  # Bitacora emocional (MongoDB): los ultimos 10 registros, del mas reciente al mas antiguo
+  Bitacoras = None
+  if ve_clinico():
+    Bitacoras = list(mongo.bitacoras_emocionales.find({'id_paciente': id_paciente}).sort('fecha', -1).limit(10))
+
   return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones,
-                         Objetivos=Objetivos, Acuerdos=Acuerdos, Seguimiento=Seguimiento)
+                         Objetivos=Objetivos, Acuerdos=Acuerdos, Seguimiento=Seguimiento,
+                         Bitacoras=Bitacoras, EstadosEmocionales=ESTADOS_EMOCIONALES)
 
 
 # Registra el valor observado de un objetivo (el trigger actualiza el objetivo)
@@ -608,6 +614,53 @@ def aplica_cuestionario():
   })
   flash('Cuestionario guardado: ' + str(puntuacion) + ' de ' + str(Cuestionario['puntuacion_maxima'])
         + ' (' + resultado + ').', 'exito')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
+
+
+# Bitacora emocional (MongoDB): estado, intensidad, situacion, comentario y etiquetas
+ESTADOS_EMOCIONALES = ['Ansioso', 'Triste', 'Cansado', 'Tranquilo', 'Contento', 'Enojado']
+
+
+@app.route('/registra_bitacora_emocional', methods=['POST'])
+def registra_bitacora_emocional():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = int(request.form['id_paciente'])
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes registrar bitácoras de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Paciente = obtener_paciente(id_paciente)
+  if Paciente is None:
+    return no_encontrado()
+
+  estado = request.form['estado']
+  try:
+    intensidad = int(request.form['intensidad'])
+  except ValueError:
+    intensidad = 0
+  if estado not in ESTADOS_EMOCIONALES or intensidad < 1 or intensidad > 10:
+    flash('Elige un estado y una intensidad del 1 al 10.', 'error')
+    return redirect(url_for('expediente', id_paciente=id_paciente))
+
+  # Las etiquetas llegan separadas por comas y se guardan como arreglo
+  etiquetas = []
+  for etiqueta in request.form['etiquetas'].split(','):
+    if etiqueta.strip():
+      etiquetas.append(etiqueta.strip().lower())
+
+  mongo.bitacoras_emocionales.insert_one({
+    'id_paciente': id_paciente,
+    'codigo_paciente': Paciente[11],
+    'fecha': datetime.now(),
+    'estado': estado,
+    'intensidad': intensidad,
+    'situacion': request.form['situacion'].strip(),
+    'comentario': request.form['comentario'].strip(),
+    'etiquetas': etiquetas,
+    'registro': session['usuario']
+  })
+  flash('Bitácora emocional registrada.', 'exito')
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 

@@ -10,6 +10,8 @@
 
 db.cuestionarios.drop();
 db.aplicaciones_cuestionario.drop();
+db.bitacoras_emocionales.drop();
+db.notas_sesion.drop();
 
 
 // ---------------------------------------------------------------------------------------------
@@ -191,5 +193,47 @@ for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
   }
 }
 
+
+
+// ---------------------------------------------------------------------------------------------
+// 3. bitacoras_emocionales: lo que el paciente reporta entre sesiones (estado, intensidad 1-10,
+//    situacion, comentario y etiquetas). Las etiquetas son un arreglo: cada registro tiene las suyas.
+// ---------------------------------------------------------------------------------------------
+const estados = ["Ansioso", "Triste", "Cansado", "Tranquilo", "Contento", "Enojado"];
+const situaciones = ["Trabajo", "Familia", "Escuela", "Pareja", "Salud", "Amigos"];
+const etiquetas = [["trabajo", "estrés"], ["familia"], ["sueño"], ["ejercicio", "logro"], ["amigos"], ["discusión"]];
+
+for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
+  // 6 registros, uno por semana; la intensidad va bajando en los pacientes que mejoran
+  const empeora = id_paciente % 5 === 0;
+  for (let k = 0; k < 6; k++) {
+    const i = (id_paciente + k) % estados.length;
+    let intensidad = empeora ? 4 + k : 8 - k + (id_paciente % 2);
+    if (intensidad > 10) intensidad = 10;
+    if (intensidad < 1) intensidad = 1;
+    db.bitacoras_emocionales.insertOne({
+      id_paciente: id_paciente,
+      codigo_paciente: codigo,
+      fecha: haceDias(40 - 7 * k),
+      estado: estados[i],
+      intensidad: intensidad,
+      situacion: situaciones[i],
+      comentario: "Registro semanal " + (k + 1) + ": se sintió " + estados[i].toLowerCase() + " por una situación de " + situaciones[i].toLowerCase() + ".",
+      etiquetas: etiquetas[i],
+      registro: usuario
+    });
+  }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// 4. notas_sesion: la nota SOAP de cada sesion (Subjetivo, Objetivo, Analisis, Plan) con la
+//    transcripcion y todas sus versiones. La aplicacion la crea desde la pagina de la sesion;
+//    aqui solo se crea la coleccion vacia.
+// ---------------------------------------------------------------------------------------------
+db.createCollection("notas_sesion");
+
 print("cuestionarios: " + db.cuestionarios.countDocuments());
 print("aplicaciones_cuestionario: " + db.aplicaciones_cuestionario.countDocuments());
+print("bitacoras_emocionales: " + db.bitacoras_emocionales.countDocuments());
+print("colecciones: " + db.getCollectionNames().sort().join(", "));

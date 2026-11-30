@@ -123,6 +123,43 @@
 </section>
 {% endif %}
 
+{% if Bitacoras is not none %}
+<section class="panel">
+  <div class="panel-titulo"><h2>Bitácora emocional</h2></div>
+  {% if Paciente[10] == 'activo' %}
+  <form action="/registra_bitacora_emocional" method="POST" class="filtros">
+    <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+    <select name="estado" required>
+      <option value="">Estado</option>
+      {% for estado in EstadosEmocionales %}<option value="{{ estado }}">{{ estado }}</option>{% endfor %}
+    </select>
+    <input type="number" name="intensidad" class="corto" min="1" max="10" placeholder="1-10" required>
+    <input type="text" name="situacion" maxlength="100" placeholder="Situación relacionada">
+    <input type="text" name="etiquetas" maxlength="100" placeholder="Etiquetas, separadas por coma">
+    <input type="text" name="comentario" maxlength="300" placeholder="Comentario">
+    <button type="submit" class="secundario">Registrar</button>
+  </form>
+  {% endif %}
+  {% if not Bitacoras %}
+  <p class="vacio">No hay registros.</p>
+  {% else %}
+  <table class="lista">
+    <tr><th>Fecha</th><th>Estado</th><th>Intensidad</th><th>Situación</th><th>Comentario</th><th>Etiquetas</th></tr>
+    {% for registro in Bitacoras %}
+    <tr>
+      <td class="sin-salto">{{ registro['fecha'].strftime('%d/%m/%Y') }}</td>
+      <td>{{ registro['estado'] }}</td>
+      <td>{{ registro['intensidad'] }} / 10</td>
+      <td>{{ registro['situacion'] or '-' }}</td>
+      <td>{{ registro['comentario'] or '' }}</td>
+      <td>{{ registro['etiquetas'] | join(', ') }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if Objetivos is not none %}
 {# Objetivo: [0] id, [1] descripcion, [2] indicador, [3] inicial, [4] actual, [5] meta, [6] % avance,
    [7] estado, [8] estado texto, [9] fecha objetivo, [10] objetivo general del plan, [11] revision del plan #}

@@ -87,6 +87,63 @@
 </section>
 </div>
 
+{% if Objetivos is not none %}
+{# Objetivo: [0] id, [1] descripcion, [2] indicador, [3] inicial, [4] actual, [5] meta, [6] % avance,
+   [7] estado, [8] estado texto, [9] fecha objetivo, [10] objetivo general del plan, [11] revision del plan #}
+<section class="panel">
+  <div class="panel-titulo"><h2>Plan terapéutico y objetivos</h2></div>
+  {% if not Objetivos %}
+  <p class="vacio">No tiene un plan vigente con objetivos.</p>
+  {% else %}
+  <p><b>Objetivo general:</b> {{ Objetivos[0][10] }} · <span class="nota">revisión del plan: {{ Objetivos[0][11] }}</span></p>
+  <div class="tabla-movil">
+  <table class="lista">
+    <tr><th>Objetivo</th><th>Inicial</th><th>Actual</th><th>Meta</th><th>Avance</th><th>Estado</th><th>Registrar avance</th></tr>
+    {% for objetivo in Objetivos %}
+    <tr>
+      <td>{{ objetivo[1] }}<br><span class="nota">{{ objetivo[2] }} · para el {{ objetivo[9] or '-' }}</span></td>
+      <td>{{ objetivo[3] }}</td>
+      <td>{{ objetivo[4] if objetivo[4] is not none else '-' }}</td>
+      <td>{{ objetivo[5] }}</td>
+      <td class="sin-salto">{{ objetivo[6] }} %</td>
+      <td><span class="insignia {{ objetivo[7] }}">{{ objetivo[8] }}</span></td>
+      <td>
+        {% if objetivo[7] != 'logrado' and objetivo[7] != 'descartado' %}
+        <form action="/registra_avance" method="POST" class="en-linea">
+          <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+          <input type="hidden" name="id_objetivo" value="{{ objetivo[0] }}">
+          <input type="number" name="valor" class="corto" step="0.01" min="0" required>
+          <button type="submit" class="chico">Guardar</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{# Acuerdo: [0] descripcion, [1] numero de sesion, [2] fecha limite, [3] estado, [4] estado texto, [5] vencido #}
+<section class="panel">
+  <div class="panel-titulo"><h2>Acuerdos y tareas</h2></div>
+  {% if not Acuerdos %}
+  <p class="vacio">No hay acuerdos registrados.</p>
+  {% else %}
+  <table class="lista">
+    {% for acuerdo in Acuerdos %}
+    <tr>
+      <td>{{ acuerdo[0] }}</td>
+      <td class="sin-salto">Sesión {{ acuerdo[1] }}</td>
+      <td class="sin-salto">{{ acuerdo[2] or '-' }}</td>
+      <td>{% if acuerdo[5] %}<span class="insignia vencido">Vencido</span>{% else %}<span class="insignia {{ acuerdo[3] }}">{{ acuerdo[4] }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+
 </div>
 </body>
 </html>

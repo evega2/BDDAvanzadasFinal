@@ -615,3 +615,170 @@ BEGIN
       LIMIT 200;
 END;
 $$;
+
+
+-- Flujo clinico: plan, objetivos, avances, actividades y acuerdos
+
+-- Objetivos del plan vigente del paciente con su porcentaje de avance (fn_porcentaje_avance)
+CREATE PROCEDURE sp_objetivospaciente(
+   IN p_id_paciente BIGINT,
+   OUT p_objetivos REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_objetivos := 'cursor_objetivos';
+
+    OPEN p_objetivos FOR
+      SELECT o.id_objetivo, o.descripcion, o.indicador,
+             o.valor_inicial, o.valor_actual, o.valor_meta,
+             fn_porcentaje_avance(o.valor_inicial, o.valor_actual, o.valor_meta),
+             o.estado, eo.texto, to_char(o.fecha_objetivo, 'DD/MM/YYYY'),
+             pl.objetivo_general, to_char(pl.fecha_revision, 'DD/MM/YYYY')
+      FROM objetivos o
+      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+      INNER JOIN estados_objetivo eo    ON eo.valor = o.estado
+      WHERE a.id_paciente = p_id_paciente
+        AND pl.estado = 'vigente'
+      ORDER BY o.id_objetivo;
+END;
+$$;
+
+-- Registra el valor observado de un objetivo del paciente. El trigger trg_avance_objetivo
+-- actualiza despues el valor actual y el estado del objetivo.
+CREATE PROCEDURE sp_registraavance(
+   IN p_id_paciente BIGINT,
+   IN p_id_objetivo BIGINT,
+   IN p_valor NUMERIC
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    -- El objetivo tiene que ser de un plan de ese paciente
+    SELECT o.estado INTO v_estado
+      FROM objetivos o
+      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+     WHERE o.id_objetivo = p_id_objetivo
+       AND a.id_paciente = p_id_paciente;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'El objetivo % no es de este paciente', p_id_objetivo;
+    END IF;
+
+    IF v_estado IN ('logrado', 'descartado') THEN
+        RAISE EXCEPTION 'El objetivo ya está %; no se registran más avances', v_estado;
+    END IF;
+
+    IF p_valor < 0 THEN
+        RAISE EXCEPTION 'El valor observado no puede ser negativo';
+    END IF;
+
+    INSERT INTO avances_objetivo (id_objetivo, valor_observado) VALUES (p_id_objetivo, p_valor);
+END;
+$$;
+
+-- Acuerdos de todas las sesiones del paciente; los pendientes primero.
+-- vencido = pendiente con fecha limite ya pasada
+CREATE PROCEDURE sp_acuerdospaciente(
+   IN p_id_paciente BIGINT,
+   OUT p_acuerdos REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_acuerdos := 'cursor_acuerdos';
+
+    OPEN p_acuerdos FOR
+      SELECT ac.descripcion, s.numero_sesion,
+             to_char(ac.fecha_limite, 'DD/MM/YYYY'),
+             ac.estado, ea.texto,
+             (ac.estado = 'pendiente' AND ac.fecha_limite < CURRENT_DATE)
+      FROM acuerdos ac
+      INNER JOIN sesiones s        ON s.id_sesion = ac.id_sesion
+      INNER JOIN asignaciones a    ON a.id_asignacion = s.id_asignacion
+      INNER JOIN estados_acuerdo ea ON ea.valor = ac.estado
+      WHERE a.id_paciente = p_id_paciente
+      ORDER BY CASE WHEN ac.estado = 'pendiente' THEN 0 ELSE 1 END, ac.fecha_limite;
+END;
+$$;
+
+-- Actividades registradas en una sesion, con el objetivo que se trabajo (si tiene)
+CREATE PROCEDURE sp_actividadessesion(
+   IN p_id_sesion BIGINT,
+   OUT p_actividades REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_actividades := 'cursor_actividades';
+
+    OPEN p_actividades FOR
+      SELECT act.descripcion, o.descripcion,
+             to_char(act.fecha_registro, 'DD/MM/YYYY HH24:MI')
+      FROM actividades_sesion act
+      LEFT JOIN objetivos o ON o.id_objetivo = act.id_objetivo
+      WHERE act.id_sesion = p_id_sesion
+      ORDER BY act.fecha_registro;
+END;
+$$;
+
+-- Registra una actividad de la sesion. Solo mientras la sesion esta en curso: el terapeuta abre
+-- la sesion, registra lo que se hizo y la cierra; una sesion cerrada ya no cambia.
+CREATE PROCEDURE sp_insertaactividad(
+   IN p_id_sesion BIGINT,
+   IN p_id_objetivo BIGINT,
+   IN p_descripcion VARCHAR(300)
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    SELECT estado INTO v_estado FROM sesiones WHERE id_sesion = p_id_sesion;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'No existe la sesión %', p_id_sesion;
+    END IF;
+
+    IF v_estado <> 'en_curso' THEN
+        RAISE EXCEPTION 'Solo se registran actividades en una sesión en curso';
+    END IF;
+
+    INSERT INTO actividades_sesion (id_sesion, id_objetivo, descripcion)
+    VALUES (p_id_sesion, p_id_objetivo, p_descripcion);
+END;
+$$;
+
+-- Nuevo acuerdo o tarea para el paciente, durante la sesion (en curso); la fecha limite no puede ser pasada
+CREATE PROCEDURE sp_insertaacuerdo(
+   IN p_id_sesion BIGINT,
+   IN p_descripcion VARCHAR(300),
+   IN p_fecha_limite DATE
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    SELECT estado INTO v_estado FROM sesiones WHERE id_sesion = p_id_sesion;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'No existe la sesión %', p_id_sesion;
+    END IF;
+
+    IF v_estado <> 'en_curso' THEN
+        RAISE EXCEPTION 'Solo se registran acuerdos en una sesión en curso';
+    END IF;
+
+    IF p_fecha_limite < CURRENT_DATE THEN
+        RAISE EXCEPTION 'La fecha límite del acuerdo no puede ser pasada';
+    END IF;
+
+    INSERT INTO acuerdos (id_sesion, descripcion, fecha_limite)
+    VALUES (p_id_sesion, p_descripcion, p_fecha_limite);
+END;
+$$;

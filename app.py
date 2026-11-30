@@ -54,6 +54,12 @@ def filtro_terapeuta():
   return None
 
 
+# La informacion clinica (objetivos, acuerdos, actividades, notas) solo la ven terapeuta y administrador;
+# recepcion maneja lo administrativo (datos del paciente y agenda)
+def ve_clinico():
+  return session['rol'] in ['terapeuta', 'administrador']
+
+
 # Pregunta a la base (fn_puede_ver_paciente) si el usuario puede ver a ese paciente
 def puede_ver_paciente(id_paciente):
   conexion = conectar()
@@ -399,12 +405,40 @@ def expediente(id_paciente):
   cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s", (id_paciente,))
   Sesiones = cur.fetchall()
 
+  # La informacion clinica (objetivos y acuerdos) no la ve recepcion: solo terapeuta y administrador
+  Objetivos = None
+  Acuerdos = None
+  if ve_clinico():
+    cur.execute("CALL sp_objetivospaciente(%s, NULL)", (id_paciente,))
+    cur.execute("FETCH ALL FROM cursor_objetivos")
+    Objetivos = cur.fetchall()
+
+    cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (id_paciente,))
+    cur.execute("FETCH ALL FROM cursor_acuerdos")
+    Acuerdos = cur.fetchall()
+
   cur.close()
   conexion.close()
 
   if Paciente is None:
     return no_encontrado()
-  return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones)
+  return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones,
+                         Objetivos=Objetivos, Acuerdos=Acuerdos)
+
+
+# Registra el valor observado de un objetivo (el trigger actualiza el objetivo)
+@app.route('/registra_avance', methods=['POST'])
+def registra_avance():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = request.form['id_paciente']
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes registrar avances de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  ejecutar("CALL sp_registraavance(%s, %s, %s)",
+           (id_paciente, request.form['id_objetivo'], request.form['valor']), 'Avance registrado.')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Terapeutas
@@ -626,8 +660,73 @@ def sesion(id_sesion):
   if session['rol'] == 'terapeuta' and Sesion[14] != session['id_terapeuta']:
     flash('Solo puedes ver tus propias sesiones.', 'error')
     return redirect(url_for('sesiones'))
+
+  # Actividades de la sesion y objetivos del paciente (para ligar la actividad): solo informacion clinica
+  Actividades = None
+  Objetivos = None
+  if ve_clinico():
+    conexion = conectar()
+    cur = conexion.cursor()
+    cur.execute("CALL sp_actividadessesion(%s, NULL)", (id_sesion,))
+    cur.execute("FETCH ALL FROM cursor_actividades")
+    Actividades = cur.fetchall()
+    cur.execute("CALL sp_objetivospaciente(%s, NULL)", (Sesion[10],))
+    cur.execute("FETCH ALL FROM cursor_objetivos")
+    Objetivos = cur.fetchall()
+    cur.close()
+    conexion.close()
+
   return render_template('sesion.html', Sesion=Sesion, Estados=obtener_estados_sesion(),
-                         Modalidades=obtener_modalidades())
+                         Modalidades=obtener_modalidades(), Actividades=Actividades,
+                         Objetivos=Objetivos, Hoy=date.today().isoformat())
+
+
+# Revisa que el usuario pueda registrar informacion clinica en esa sesion:
+# terapeuta de la sesion o administrador. Regresa la sesion o None.
+def sesion_clinica(id_sesion):
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None:
+    return None
+  if session['rol'] == 'terapeuta' and Sesion[14] != session['id_terapeuta']:
+    return None
+  return Sesion
+
+
+@app.route('/registra_actividad', methods=['POST'])
+def registra_actividad():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = request.form['id_sesion']
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes registrar actividades en tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  id_objetivo = request.form['id_objetivo'] or None
+  descripcion = request.form['descripcion'].strip()
+  if not descripcion:
+    flash('Escribe la actividad.', 'error')
+  else:
+    ejecutar("CALL sp_insertaactividad(%s, %s, %s)", (id_sesion, id_objetivo, descripcion),
+             'Actividad registrada.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/registra_acuerdo', methods=['POST'])
+def registra_acuerdo():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = request.form['id_sesion']
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes registrar acuerdos en tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  descripcion = request.form['descripcion'].strip()
+  if not descripcion:
+    flash('Escribe el acuerdo.', 'error')
+  else:
+    ejecutar("CALL sp_insertaacuerdo(%s, %s, %s)",
+             (id_sesion, descripcion, request.form['fecha_limite']), 'Acuerdo registrado.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
 @app.route('/actualizar_sesion', methods=['POST'])

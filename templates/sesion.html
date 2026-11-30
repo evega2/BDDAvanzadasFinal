@@ -108,6 +108,51 @@
   {% endif %}
 </section>
 
+{% if Actividades is not none %}
+{# Actividad: [0] descripcion, [1] objetivo trabajado, [2] fecha de registro #}
+<section class="panel">
+  <div class="panel-titulo"><h2>Actividades de la sesión</h2></div>
+  {% if not Actividades %}
+  <p class="vacio">Todavía no hay actividades registradas.</p>
+  {% else %}
+  <table class="lista">
+    {% for actividad in Actividades %}
+    <tr>
+      <td>{{ actividad[0] }}</td>
+      <td>{% if actividad[1] %}<span class="nota">Objetivo: {{ actividad[1] }}</span>{% endif %}</td>
+      <td class="sin-salto">{{ actividad[2] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% if Sesion[8] == 'en_curso' %}
+  <form action="/registra_actividad" method="POST" class="filtros">
+    <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+    <input type="text" name="descripcion" maxlength="300" placeholder="Actividad realizada" required>
+    <select name="id_objetivo">
+      <option value="">Sin objetivo</option>
+      {% for objetivo in Objetivos %}
+      <option value="{{ objetivo[0] }}">{{ objetivo[1] }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="secundario">Registrar actividad</button>
+  </form>
+
+  <h2>Nuevo acuerdo o tarea</h2>
+  <form action="/registra_acuerdo" method="POST" class="filtros">
+    <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
+    <input type="text" name="descripcion" maxlength="300" placeholder="Acuerdo con el paciente" required>
+    <input type="date" name="fecha_limite" min="{{ Hoy }}" required>
+    <button type="submit" class="secundario">Registrar acuerdo</button>
+  </form>
+  <p class="nota">Los acuerdos del paciente se ven en su <a href="/expediente/{{ Sesion[10] }}">expediente</a>.</p>
+  {% elif Sesion[8] == 'programada' or Sesion[8] == 'confirmada' %}
+  <p class="nota">Para registrar actividades y acuerdos, cambia la sesión a "En curso".</p>
+  {% endif %}
+</section>
+{% endif %}
+
 </div>
 </body>
 </html>

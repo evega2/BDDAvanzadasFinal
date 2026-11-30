@@ -411,3 +411,6 @@ pre {
 .graficas .panel { margin: 0; }
 .grafica { height: 320px; }
 @media (max-width: 800px) { .graficas { grid-template-columns: 1fr; } }
+
+/* Aviso al pie de todas las paginas */
+.aviso { max-width: 1100px; margin: 32px auto 24px; padding: 0 16px; text-align: center; font-size: 13px; color: var(--suave); }

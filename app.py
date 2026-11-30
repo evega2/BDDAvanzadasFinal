@@ -454,9 +454,31 @@ def expediente(id_paciente):
   if ve_clinico():
     Bitacoras = list(mongo.bitacoras_emocionales.find({'id_paciente': id_paciente}).sort('fecha', -1).limit(10))
 
+  # Datos para las graficas de Highcharts del expediente
+  # Linea: una serie por cuestionario con sus puntuaciones en orden (aplicacion 1, 2, 3...)
+  series_puntuaciones = []
+  categorias_aplicaciones = []
+  categorias_objetivos = []
+  valores_objetivos = []
+  if Seguimiento is not None:
+    for cuestionario, filas in Seguimiento:
+      if cuestionario['direccion'] == 'menor_es_mejor':
+        nombre = cuestionario['_id'] + ' (menor es mejor)'
+      else:
+        nombre = cuestionario['_id'] + ' (mayor es mejor)'
+      series_puntuaciones.append({'name': nombre, 'data': [fila['puntuacion'] for fila in filas]})
+      while len(categorias_aplicaciones) < len(filas):
+        categorias_aplicaciones.append('Aplicación ' + str(len(categorias_aplicaciones) + 1))
+    # Barras: porcentaje de avance de cada objetivo (objetivo[6] viene de fn_porcentaje_avance)
+    for objetivo in Objetivos:
+      categorias_objetivos.append(objetivo[1])
+      valores_objetivos.append(float(objetivo[6]))
+
   return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones,
                          Objetivos=Objetivos, Acuerdos=Acuerdos, Seguimiento=Seguimiento,
-                         Bitacoras=Bitacoras, EstadosEmocionales=ESTADOS_EMOCIONALES)
+                         Bitacoras=Bitacoras, EstadosEmocionales=ESTADOS_EMOCIONALES,
+                         series_puntuaciones=series_puntuaciones, categorias_aplicaciones=categorias_aplicaciones,
+                         categorias_objetivos=categorias_objetivos, valores_objetivos=valores_objetivos)
 
 
 # Registra el valor observado de un objetivo (el trigger actualiza el objetivo)

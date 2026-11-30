@@ -40,6 +40,25 @@ def revisar_acceso(roles):
   return None
 
 
+# Un terapeuta solo trabaja con sus pacientes: los SP y funciones reciben su id.
+# Para administrador y recepcion se manda NULL, que significa "todos".
+def filtro_terapeuta():
+  if session['rol'] == 'terapeuta':
+    return session['id_terapeuta']
+  return None
+
+
+# Pregunta a la base (fn_puede_ver_paciente) si el usuario puede ver a ese paciente
+def puede_ver_paciente(id_paciente):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_puede_ver_paciente(%s, %s)", (filtro_terapeuta(), id_paciente))
+  puede = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return puede
+
+
 # Ejecuta un CALL que modifica datos dentro de una transaccion.
 # Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION (o falla otra cosa) hace rollback, asi no queda nada a medias, y muestra el error.
 def ejecutar(sql, parametros, mensaje_exito):
@@ -225,8 +244,8 @@ def pacientes():
   conexion = conectar()
   cur = conexion.cursor()
 
-  # Si no hay busqueda se manda NULL y el SP no filtra
-  cur.execute("CALL sp_obtenerpacientes(%s, NULL)", (busqueda or None,))
+  # Si no hay busqueda se manda NULL y el SP no filtra; un terapeuta solo recibe a sus pacientes
+  cur.execute("CALL sp_obtenerpacientes(%s, %s, NULL)", (busqueda or None, filtro_terapeuta()))
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
@@ -347,6 +366,10 @@ def expediente(id_paciente):
   acceso = revisar_acceso([])
   if acceso:
     return acceso
+  # Aunque escriba la URL a mano, un terapeuta no abre el expediente de un paciente que no es suyo
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes ver el expediente de tus pacientes asignados.', 'error')
+    return redirect(url_for('pacientes'))
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -532,7 +555,7 @@ def insertar_sesion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerpacientes(NULL, NULL)")
+  cur.execute("CALL sp_obtenerpacientes(NULL, NULL, NULL)")
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
@@ -580,6 +603,10 @@ def sesion(id_sesion):
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None:
     return no_encontrado()
+  # Un terapeuta solo abre sus propias sesiones (Sesion[14] = id del terapeuta del caso)
+  if session['rol'] == 'terapeuta' and Sesion[14] != session['id_terapeuta']:
+    flash('Solo puedes ver tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
   return render_template('sesion.html', Sesion=Sesion, Estados=obtener_estados_sesion(),
                          Modalidades=obtener_modalidades())
 

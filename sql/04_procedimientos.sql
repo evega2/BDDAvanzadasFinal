@@ -82,8 +82,10 @@ $$;
 -- Pacientes
 
 -- p_busqueda: nombre, apellido o codigo (NULL = sin filtro)
+-- p_id_terapeuta: si lo pide un terapeuta, solo salen sus pacientes con caso activo (NULL = todos)
 CREATE PROCEDURE sp_obtenerpacientes(
    IN p_busqueda VARCHAR(100),
+   IN p_id_terapeuta BIGINT,
    OUT p_pacientes REFCURSOR
 )
 LANGUAGE plpgsql
@@ -103,9 +105,10 @@ BEGIN
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN generos g      ON g.valor = p.genero
       INNER JOIN estados_paciente e ON e.valor = p.estado
-      WHERE p_busqueda IS NULL
-         OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
-         OR p.codigo_paciente ILIKE '%' || p_busqueda || '%'
+      WHERE (p_busqueda IS NULL
+             OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
+             OR p.codigo_paciente ILIKE '%' || p_busqueda || '%')
+        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
       ORDER BY p.id_paciente;
 END;
 $$;

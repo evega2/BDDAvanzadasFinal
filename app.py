@@ -9,6 +9,7 @@ app = Flask(__name__)
 # configuracion: todo sale de variables de entorno (ver alma.env.ejemplo).
 # DB_PASSWORD y SECRET_KEY no tienen valor por defecto: si faltan, la app no arranca.
 DB_HOST = os.environ.get('DB_HOST', 'localhost')
+DB_PORT = os.environ.get('DB_PORT', '5432')
 DB_NAME = os.environ.get('DB_NAME', 'terapia')
 DB_USER = os.environ.get('DB_USER', 'terapia_user')
 DB_PASSWORD = os.environ['DB_PASSWORD']
@@ -18,6 +19,7 @@ app.secret_key = os.environ['SECRET_KEY']
 def conectar():
   return psycopg.connect(
     host=DB_HOST,
+    port=DB_PORT,
     dbname=DB_NAME,
     user=DB_USER,
     password=DB_PASSWORD

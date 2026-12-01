@@ -1,11 +1,5 @@
--- Los datos de 03_datos.sql se generaron el 18/10/2026: lo que paso antes de ese dia esta en el
--- pasado y las sesiones despues de ese dia son las proximas. Este script recorre todas las fechas
--- los dias que han pasado desde entonces, asi "hoy" en los datos vuelve a ser hoy y la agenda,
--- los indicadores y las graficas tienen informacion reciente.
---
--- Se corre UNA sola vez, justo despues de 03_datos.sql y antes de 07_triggers.sql
--- (el trigger de sesiones cerradas no dejaria mover las sesiones cerradas).
--- Todo va en una transaccion: o se mueven todas las fechas o ninguna.
+-- Mueve las fechas de prueba (se generaron el 18/10/2026) para que queden alrededor de hoy.
+-- Correr una vez, despues de 03_datos.sql y antes de 07_triggers.sql.
 
 BEGIN;
 

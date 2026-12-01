@@ -1,7 +1,6 @@
--- Vistas que leen las paginas de la aplicacion.
--- Flask las lee con SELECT ... FROM v_...
+-- Vistas que usan las paginas
 
--- Indicadores de la pagina de inicio: cada numero es una subconsulta
+-- Indicadores del inicio
 CREATE VIEW v_indicadores AS
   SELECT (SELECT COUNT(*) FROM pacientes WHERE estado = 'activo') AS pacientes_activos,
          (SELECT COUNT(*) FROM terapeutas WHERE estado = 'activo') AS terapeutas_activos,
@@ -63,7 +62,7 @@ CREATE VIEW v_sesiones_paciente AS
   ORDER BY s.fecha_hora DESC, s.id_sesion DESC;
 
 
--- Vistas de consulta: una por cada tecnica de SQL. Se ven en /consultas.
+-- Vistas de /consultas
 
 -- INNER JOIN de 5 tablas: cada sesion con su paciente, terapeuta y area
 CREATE VIEW v_sesiones_detalle AS
@@ -81,8 +80,7 @@ CREATE VIEW v_sesiones_detalle AS
   INNER JOIN areas ar       ON ar.id_area = t.id_area
   ORDER BY s.fecha_hora DESC;
 
--- LEFT JOIN: todos los pacientes, tengan o no un caso activo
--- (los que no tienen caso salen con el terapeuta vacio)
+-- LEFT JOIN: todos los pacientes, tengan o no caso activo
 CREATE VIEW v_pacientes_caso AS
   SELECT p.codigo_paciente,
          p.nombres || ' ' || p.apellidos AS paciente,
@@ -104,9 +102,7 @@ CREATE VIEW v_carga_terapeutas AS
   GROUP BY t.id_terapeuta, t.nombres, t.apellidos, t.estado
   ORDER BY casos_activos DESC, terapeuta;
 
--- FULL OUTER JOIN: pacientes activos sin caso y terapeutas activos sin pacientes, en una sola lista.
--- Los pacientes (con su caso activo, si lo tienen) se unen con los terapeutas. Las filas sin
--- caso son las que no tienen pareja: el paciente sin terapeuta o el terapeuta sin paciente.
+-- FULL OUTER JOIN: pacientes sin terapeuta y terapeutas sin pacientes
 CREATE VIEW v_sin_pareja AS
   SELECT p.nombres || ' ' || p.apellidos AS paciente_sin_terapeuta,
          t.nombres || ' ' || t.apellidos AS terapeuta_sin_pacientes
@@ -117,8 +113,7 @@ CREATE VIEW v_sin_pareja AS
     AND (p.estado = 'activo' OR t.estado = 'activo')
   ORDER BY p.apellidos, t.apellidos;
 
--- CROSS JOIN: cada terapeuta activo con cada mes del año en curso (hasta el mes actual),
--- para que los meses sin sesiones aparezcan con 0
+-- CROSS JOIN: cada terapeuta con cada mes, para que salgan los meses en 0
 CREATE VIEW v_sesiones_mes_terapeuta AS
   SELECT t.nombres || ' ' || t.apellidos AS terapeuta,
          m.nombre AS mes,
@@ -168,8 +163,7 @@ CREATE VIEW v_resumen_areas AS
   GROUP BY ar.id_area, ar.nombre
   ORDER BY sesiones_cerradas DESC;
 
--- Subconsulta: pacientes con mas sesiones cerradas que el promedio.
--- La subconsulta calcula el promedio: sesiones cerradas entre pacientes que tienen alguna.
+-- Subconsulta: pacientes con mas sesiones que el promedio
 CREATE VIEW v_pacientes_sobre_promedio AS
   SELECT p.codigo_paciente,
          p.nombres || ' ' || p.apellidos AS paciente,
@@ -184,8 +178,7 @@ CREATE VIEW v_pacientes_sobre_promedio AS
                                 WHERE s2.estado = 'cerrada')
   ORDER BY sesiones_cerradas DESC;
 
--- Subconsulta con NOT IN: terapeutas activos sin sesiones cerradas en el mes actual.
--- La subconsulta da la lista de terapeutas que si tuvieron sesiones este mes.
+-- Subconsulta NOT IN: terapeutas sin sesiones este mes
 CREATE VIEW v_terapeutas_sin_sesiones_mes AS
   SELECT t.nombres || ' ' || t.apellidos AS terapeuta,
          ar.nombre AS area
@@ -200,8 +193,7 @@ CREATE VIEW v_terapeutas_sin_sesiones_mes AS
                                   AND EXTRACT(YEAR FROM s.fecha_hora) = EXTRACT(YEAR FROM CURRENT_DATE))
   ORDER BY terapeuta;
 
--- CTE: adherencia por terapeuta (asistidas entre programadas que ya pasaron).
--- Dos consultas con nombre que despues se unen como si fueran tablas.
+-- CTE: adherencia por terapeuta
 CREATE VIEW v_adherencia_terapeuta AS
   WITH programadas AS (
       SELECT a.id_terapeuta, COUNT(*) AS total
@@ -227,9 +219,7 @@ CREATE VIEW v_adherencia_terapeuta AS
   INNER JOIN terapeutas t ON t.id_terapeuta = p.id_terapeuta
   ORDER BY adherencia_pct DESC;
 
--- Funciones de ventana: ranking de terapeutas por sesiones cerradas en los ultimos 90 dias.
--- ROW_NUMBER numera las filas 1, 2, 3...; RANK repite el lugar cuando hay empate y se salta
--- los siguientes (1, 2, 2, 4); DENSE_RANK tambien repite pero no se salta (1, 2, 2, 3).
+-- ROW_NUMBER, RANK y DENSE_RANK: ranking de terapeutas (90 dias)
 CREATE VIEW v_ranking_terapeutas AS
   SELECT ROW_NUMBER() OVER (ORDER BY COUNT(s.id_sesion) DESC, t.apellidos) AS fila,
          RANK()       OVER (ORDER BY COUNT(s.id_sesion) DESC) AS lugar,
@@ -246,10 +236,7 @@ CREATE VIEW v_ranking_terapeutas AS
   GROUP BY t.id_terapeuta, t.nombres, t.apellidos, ar.nombre
   ORDER BY fila;
 
--- Funciones de ventana LAG, LEAD y AVG OVER: evolucion de cada objetivo a lo largo del tiempo.
--- PARTITION BY separa los avances por objetivo y ORDER BY los ordena por fecha.
--- LAG = el valor del avance anterior, LEAD = el del siguiente, AVG OVER = promedio acumulado.
--- Solo el codigo del paciente, sin su nombre.
+-- LAG, LEAD y AVG OVER: evolucion de cada objetivo
 CREATE VIEW v_evolucion_objetivos AS
   SELECT p.codigo_paciente,
          o.descripcion AS objetivo,
@@ -266,9 +253,7 @@ CREATE VIEW v_evolucion_objetivos AS
   INNER JOIN pacientes p            ON p.id_paciente = a.id_paciente
   ORDER BY p.codigo_paciente, o.id_objetivo, av.fecha;
 
--- Funcion de ventana SUM OVER: sesiones cerradas por mes y el total acumulado.
--- Primero GROUP BY cuenta las sesiones de cada mes; despues SUM(...) OVER (ORDER BY mes)
--- va sumando esos conteos mes tras mes.
+-- SUM OVER: sesiones cerradas por mes y acumulado
 CREATE VIEW v_sesiones_acumuladas AS
   SELECT EXTRACT(YEAR FROM s.fecha_hora)::INTEGER AS anio,
          m.nombre AS mes,
@@ -283,8 +268,7 @@ CREATE VIEW v_sesiones_acumuladas AS
 
 -- Reportes
 
--- Reporte de sesiones anonimizado: solo el codigo del paciente, nunca su nombre.
--- Flask lo filtra por fechas y lo descarga como CSV desde el tablero.
+-- Reporte de sesiones sin nombres (para el CSV)
 CREATE VIEW v_reporte_sesiones AS
   SELECT p.codigo_paciente,
          ar.nombre AS area,

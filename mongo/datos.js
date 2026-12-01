@@ -1,12 +1,4 @@
-// Datos de MongoDB para ALMA (base "alma").
-// Se corre con mongosh, despues de cargar PostgreSQL (usa los mismos id_paciente):
-//   mongosh alma mongo/datos.js
-//
-// MongoDB guarda lo clinico y variable: cada cuestionario tiene distinto numero de preguntas
-// y opciones, las respuestas cambian de forma y las notas tienen versiones. Por eso va en
-// documentos y no en tablas.
-//
-// Al inicio se borran las colecciones para poder correr el script otra vez.
+// Datos de MongoDB (base alma): mongosh alma mongo/datos.js
 
 db.cuestionarios.drop();
 db.aplicaciones_cuestionario.drop();
@@ -14,10 +6,7 @@ db.bitacoras_emocionales.drop();
 db.notas_sesion.drop();
 
 
-// ---------------------------------------------------------------------------------------------
-// 1. cuestionarios: el instrumento (nombre, version, preguntas, opciones con su valor y rangos).
-//    Son SIMULADOS, con fines academicos: no son instrumentos clinicos validados.
-// ---------------------------------------------------------------------------------------------
+// cuestionarios (simulados)
 const frecuencia = [
   { texto: "Nunca", valor: 0 },
   { texto: "Algunos días", valor: 1 },
@@ -83,10 +72,7 @@ db.cuestionarios.insertOne({
 });
 
 
-// ---------------------------------------------------------------------------------------------
-// 2. aplicaciones_cuestionario: cada vez que se aplica un cuestionario se guarda por separado,
-//    con sus respuestas, para poder comparar las puntuaciones a lo largo del tiempo.
-// ---------------------------------------------------------------------------------------------
+// aplicaciones de cuestionarios
 
 // Pacientes activos de PostgreSQL: [id_paciente, codigo_paciente, usuario del terapeuta, id_usuario]
 const pacientes = [
@@ -146,8 +132,7 @@ const ebe = db.cuestionarios.findOne({ _id: "EBE-S" });
 const eah = db.cuestionarios.findOne({ _id: "EAH-S" });
 
 for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
-  // EBE-S: 4 aplicaciones, una cada 3 semanas. La mayoria mejora (baja 2 puntos cada vez);
-  // 1 de cada 5 empeora 4 puntos cada vez, lo que llega al umbral de "cambio relevante".
+  // EBE-S: 4 aplicaciones; 1 de cada 5 pacientes empeora
   const empeora = id_paciente % 5 === 0;
   const inicio = 10 + (id_paciente % 6);              // entre 10 y 15
   for (let k = 0; k < 4; k++) {
@@ -171,7 +156,7 @@ for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
     });
   }
 
-  // EAH-S: 3 aplicaciones, una al mes; la adherencia sube en la mayoria.
+  // EAH-S: 3 aplicaciones
   for (let k = 0; k < 3; k++) {
     let puntuacion = 5 + (id_paciente % 4) + (empeora ? -k : 2 * k);
     if (puntuacion < 0) puntuacion = 0;
@@ -195,19 +180,16 @@ for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
 
 
 
-// ---------------------------------------------------------------------------------------------
-// 3. bitacoras_emocionales: lo que el paciente reporta entre sesiones (estado, intensidad 1-10,
-//    situacion, comentario y etiquetas). Las etiquetas son un arreglo: cada registro tiene las suyas.
-// ---------------------------------------------------------------------------------------------
+// bitacoras emocionales
 const estados = ["Ansioso", "Triste", "Cansado", "Tranquilo", "Contento", "Enojado"];
 const situaciones = ["Trabajo", "Familia", "Escuela", "Pareja", "Salud", "Amigos"];
 const etiquetas = [["trabajo", "estrés"], ["familia"], ["sueño"], ["ejercicio", "logro"], ["amigos"], ["discusión"]];
 
-// Intensidad tipica de cada estado: los estados dificiles se reportan mas intensos
+// intensidad tipica de cada estado
 const base = { "Ansioso": 8, "Triste": 7, "Enojado": 7, "Cansado": 6, "Tranquilo": 4, "Contento": 3 };
 
 for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
-  // 6 registros, uno por semana; la intensidad baja en los pacientes que mejoran y sube en los que empeoran
+  // 6 registros, uno por semana
   const empeora = id_paciente % 5 === 0;
   for (let k = 0; k < 6; k++) {
     const i = (id_paciente + k) % estados.length;
@@ -229,11 +211,7 @@ for (const [id_paciente, codigo, usuario, id_usuario] of pacientes) {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// 4. notas_sesion: la nota SOAP de cada sesion (Subjetivo, Objetivo, Analisis, Plan) con la
-//    transcripcion y todas sus versiones. La aplicacion la crea desde la pagina de la sesion;
-//    aqui solo se crea la coleccion vacia.
-// ---------------------------------------------------------------------------------------------
+// notas de sesion (las crea la app)
 db.createCollection("notas_sesion");
 
 print("cuestionarios: " + db.cuestionarios.countDocuments());

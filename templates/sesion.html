@@ -160,9 +160,7 @@
   <div class="panel-titulo"><h2>Nota de la sesión (SOAP)</h2></div>
   {% if Nota is none %}
     {% if Sesion[8] == 'en_curso' or Sesion[8] == 'cerrada' %}
-    <p class="nota">Pega la transcripción de la sesión (simulada). El borrador se arma con lo que dice el paciente
-      (líneas que empiezan con "Paciente:") y con los datos de la sesión: actividades, objetivos, acuerdos,
-      último registro emocional y última escala. El terapeuta lo revisa antes de aprobarlo.</p>
+    <p class="nota">Pega la transcripción y genera el borrador. Revísalo antes de aprobarlo.</p>
     <form action="/genera_nota" method="POST">
       <input type="hidden" name="id_sesion" value="{{ Sesion[0] }}">
       <textarea name="transcripcion" rows="6" placeholder="Terapeuta: ¿Cómo estuvo tu semana?&#10;Paciente: Mejor, pude dormir más horas.&#10;Paciente: Me puse nervioso en el trabajo el martes."></textarea>

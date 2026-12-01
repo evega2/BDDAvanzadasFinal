@@ -1,10 +1,5 @@
--- Pruebas funcionales de la base de datos (reglas de negocio, restricciones, triggers,
--- funciones y transacciones). Se corre con:
---   psql -e -h localhost -U terapia_user -d terapia -f sql/08_pruebas.sql
--- Las pruebas que DEBEN FALLAR muestran el ERROR que lanza la base. Las que modifican datos
--- van entre BEGIN y ROLLBACK, asi la base queda igual que antes de correr el script.
--- Usa los datos de 03_datos.sql: paciente 1 (Mariana Salinas, terapeuta 6), terapeuta 12
--- inactivo, sesion 1 cerrada, sesion 13 programada (paciente 1) y objetivo 3 (paciente 1).
+-- Pruebas de la base: psql -e -h <host> -U terapia_user -d terapia -f sql/08_pruebas.sql
+-- Las que cambian datos van entre BEGIN y ROLLBACK.
 
 \echo
 \echo '== P01. Programar una sesion en el pasado (DEBE FALLAR: sp_insertasesion) =='

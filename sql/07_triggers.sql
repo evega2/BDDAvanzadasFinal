@@ -1,11 +1,7 @@
--- Triggers: reglas que la base cumple sola, sin importar si el cambio viene de la
--- aplicacion o de alguien escribiendo directo en psql.
--- Se cargan al final (despues de 06_fechas_demo.sql), para que no se disparen con los datos de prueba.
+-- Triggers
 
 
--- Quien esta haciendo el cambio. Flask lo guarda en cada conexion con
---   SELECT set_config('app.id_usuario', '<id>', false)
--- y aqui se lee. Si no hay usuario (un cambio hecho en psql) regresa NULL.
+-- usuario que hace el cambio (Flask lo guarda con set_config)
 CREATE FUNCTION fn_usuario_actual()
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -24,8 +20,7 @@ END;
 $$;
 
 
--- 1. Una sesion cerrada ya no se modifica ni se borra (BEFORE: se revisa antes del cambio
---    y el RAISE EXCEPTION lo cancela).
+-- 1. Una sesion cerrada no se modifica ni se borra
 CREATE FUNCTION fn_bloquea_sesion_cerrada()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -47,7 +42,7 @@ BEFORE UPDATE OR DELETE ON sesiones
 FOR EACH ROW EXECUTE FUNCTION fn_bloquea_sesion_cerrada();
 
 
--- 2. Cada cambio de estado de una sesion queda en historial_estados_sesion (AFTER: ya paso el cambio)
+-- 2. Historial de cambios de estado
 CREATE FUNCTION fn_historial_estado_sesion()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -66,8 +61,7 @@ AFTER UPDATE ON sesiones
 FOR EACH ROW EXECUTE FUNCTION fn_historial_estado_sesion();
 
 
--- 3. Al registrar un avance, el objetivo se actualiza solo: su valor actual pasa a ser el
---    valor observado y su estado cambia segun el porcentaje (fn_porcentaje_avance).
+-- 3. Al registrar un avance se actualiza el objetivo
 CREATE FUNCTION fn_actualiza_objetivo()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -97,8 +91,7 @@ AFTER INSERT ON avances_objetivo
 FOR EACH ROW EXECUTE FUNCTION fn_actualiza_objetivo();
 
 
--- 4. Bitacora de pacientes: quien registro o modifico a cada paciente.
---    TG_OP dice que operacion fue (INSERT o UPDATE).
+-- 4. Bitacora de pacientes
 CREATE FUNCTION fn_bitacora_pacientes()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -116,7 +109,7 @@ AFTER INSERT OR UPDATE ON pacientes
 FOR EACH ROW EXECUTE FUNCTION fn_bitacora_pacientes();
 
 
--- 5. Bitacora de sesiones: quien programo, reprogramo o cambio de estado cada sesion.
+-- 5. Bitacora de sesiones
 CREATE FUNCTION fn_bitacora_sesiones()
 RETURNS TRIGGER
 LANGUAGE plpgsql

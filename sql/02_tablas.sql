@@ -1,5 +1,4 @@
--- Catalogos de estados y valores fijos. La columna valor es la que se guarda en
--- cada tabla (llave foranea) y texto es lo que se muestra en pantalla.
+-- Catalogos: valor se guarda como FK y texto es lo que se muestra
 CREATE TABLE generos (
   valor  VARCHAR(20) PRIMARY KEY,
   texto  VARCHAR(50) NOT NULL
@@ -75,8 +74,7 @@ CREATE TABLE terapeutas (
   CONSTRAINT fk_terapeutas_area FOREIGN KEY (id_area) REFERENCES areas (id_area)
 );
 
--- Cuentas para entrar al sistema. Un usuario con rol de terapeuta se liga a su
--- registro en terapeutas; los demas roles (administrador, coordinador...) no.
+-- Usuarios del sistema (si es terapeuta se liga a su registro)
 CREATE TABLE usuarios (
   id_usuario       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   usuario          VARCHAR(50)  NOT NULL,
@@ -212,8 +210,7 @@ CREATE TABLE acuerdos (
   CONSTRAINT fk_acuerdos_sesion FOREIGN KEY (id_sesion) REFERENCES sesiones (id_sesion)
 );
 
--- Actividades realizadas en una sesion; id_objetivo es el objetivo del plan que
--- se trabajo con esa actividad (opcional)
+-- Actividades de cada sesion (el objetivo es opcional)
 CREATE TABLE actividades_sesion (
   id_actividad    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_sesion       BIGINT       NOT NULL,
@@ -224,7 +221,7 @@ CREATE TABLE actividades_sesion (
   CONSTRAINT fk_actividades_objetivo FOREIGN KEY (id_objetivo) REFERENCES objetivos (id_objetivo)
 );
 
--- Cada cambio de estado de una sesion (trae datos de prueba; la aplicacion todavia no la llena)
+-- Historial de cambios de estado de las sesiones
 CREATE TABLE historial_estados_sesion (
   id_historial     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_sesion        BIGINT      NOT NULL,
@@ -238,7 +235,7 @@ CREATE TABLE historial_estados_sesion (
   CONSTRAINT fk_historial_usuario  FOREIGN KEY (id_usuario)      REFERENCES usuarios (id_usuario)
 );
 
--- Inicios y cierres de sesion de los usuarios (trae datos de prueba; la aplicacion todavia no la llena)
+-- Bitacora de operaciones de los usuarios
 CREATE TABLE bitacora (
   id_bitacora  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   id_usuario   BIGINT,
@@ -251,8 +248,7 @@ CREATE TABLE bitacora (
   CONSTRAINT fk_bitacora_usuario FOREIGN KEY (id_usuario) REFERENCES usuarios (id_usuario)
 );
 
--- Indices sobre las llaves foraneas y las columnas que mas se filtran.
--- sesiones.id_asignacion ya queda cubierta por uq_sesiones_numero.
+-- Indices
 CREATE INDEX idx_terapeutas_area        ON terapeutas (id_area);
 CREATE INDEX idx_usuarios_rol           ON usuarios (id_rol);
 CREATE INDEX idx_consent_paciente       ON consentimientos (id_paciente);

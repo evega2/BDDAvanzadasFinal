@@ -50,7 +50,6 @@
   </div>
 </div>
 
-{# Mismo filtro que el ejercicio de clase: fecha inicial y fecha final por GET #}
 <form method="GET" action="/tablero" class="filtros">
   <label for="fecha_inicial">Fecha inicial:</label>
   <input type="date" id="fecha_inicial" name="fecha_inicial" value="{{ fecha_inicial }}" required>
@@ -81,19 +80,15 @@
 <div class="graficas">
   <section class="panel">
     <div id="grafica_estados" class="grafica"></div>
-    <p class="nota">Función fn_sesiones_estado(fecha inicial, fecha final)</p>
   </section>
   <section class="panel">
     <div id="grafica_meses" class="grafica"></div>
-    <p class="nota">Vista v_sesiones_acumuladas</p>
   </section>
   <section class="panel">
     <div id="grafica_adherencia" class="grafica"></div>
-    <p class="nota">Vista v_adherencia_terapeuta (CTE)</p>
   </section>
   <section class="panel">
     <div id="grafica_emociones" class="grafica"></div>
-    <p class="nota">MongoDB, colección bitacoras_emocionales (todos los registros)</p>
   </section>
 </div>
 
@@ -107,7 +102,6 @@
 </section>
 </div>
 
-{# Cada grafica es el demo de Highcharts (pie, basic column, basic bar) con los datos de Flask (tojson) #}
 <script>
   Highcharts.chart('grafica_estados', {
     chart: { type: 'pie' },

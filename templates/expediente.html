@@ -92,7 +92,6 @@
 {% if Seguimiento is not none %}
 <section class="panel">
   <div class="panel-titulo"><h2>Cuestionarios y seguimiento longitudinal</h2></div>
-  <p class="nota">Las aplicaciones se guardan en MongoDB. Cada una se compara con la anterior y con la primera; "relevante" = el cambio llega al umbral del cuestionario.</p>
   {% for cuestionario, filas in Seguimiento %}
   <h3>{{ cuestionario['nombre'] }} <span class="nota">v{{ cuestionario['version'] }} · máximo {{ cuestionario['puntuacion_maxima'] }} · {% if cuestionario['direccion'] == 'menor_es_mejor' %}menor es mejor{% else %}mayor es mejor{% endif %}</span></h3>
   {% if Paciente[10] == 'activo' %}
@@ -129,11 +128,9 @@
 <div class="graficas">
   <section class="panel">
     <div id="grafica_puntuaciones" class="grafica"></div>
-    <p class="nota">Aplicaciones de cuestionarios (MongoDB)</p>
   </section>
   <section class="panel">
     <div id="grafica_objetivos" class="grafica"></div>
-    <p class="nota">Objetivos del plan vigente (sp_objetivospaciente y fn_porcentaje_avance)</p>
   </section>
 </div>
 <script>

@@ -46,8 +46,6 @@
 <p class="subtitulo">Versión {{ Cuestionario['version'] }} · {{ Paciente[1] }} {{ Paciente[2] }}</p>
 <p class="nota">{{ Cuestionario['interpretacion_academica'] }}</p>
 
-{# Las preguntas y sus opciones vienen del documento de MongoDB: otro cuestionario puede tener
-   distinto numero de preguntas y otras opciones sin cambiar esta plantilla #}
 <form action="/aplica_cuestionario" method="POST">
   <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
   <input type="hidden" name="clave" value="{{ Cuestionario['_id'] }}">

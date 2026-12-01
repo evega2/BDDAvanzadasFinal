@@ -10,8 +10,7 @@ from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
-# configuracion: todo sale de variables de entorno (ver alma.env.ejemplo).
-# DB_PASSWORD y SECRET_KEY no tienen valor por defecto: si faltan, la app no arranca.
+# configuracion desde variables de entorno (alma.env)
 DB_HOST = os.environ.get('DB_HOST', 'localhost')
 DB_PORT = os.environ.get('DB_PORT', '5432')
 DB_NAME = os.environ.get('DB_NAME', 'terapia')
@@ -19,8 +18,7 @@ DB_USER = os.environ.get('DB_USER', 'terapia_user')
 DB_PASSWORD = os.environ['DB_PASSWORD']
 app.secret_key = os.environ['SECRET_KEY']
 
-# MongoDB guarda lo clinico y variable: cuestionarios, sus aplicaciones, bitacoras emocionales y notas.
-# MongoClient no se conecta hasta la primera consulta; si Mongo no responde en 3 s se muestra un error.
+# MongoDB: cuestionarios, aplicaciones, bitacoras emocionales y notas
 MONGO_URI = os.environ.get('MONGO_URI', 'mongodb://localhost:27017')
 MONGO_DB = os.environ.get('MONGO_DB', 'alma')
 mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)[MONGO_DB]
@@ -34,7 +32,7 @@ def conectar():
     user=DB_USER,
     password=DB_PASSWORD
   )
-  # Le dice a la base que usuario esta conectado; los triggers de bitacora lo leen con fn_usuario_actual()
+  # para que los triggers sepan que usuario hizo el cambio
   if 'id_usuario' in session:
     cur = conexion.cursor()
     cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id_usuario']),))
@@ -44,8 +42,7 @@ def conectar():
 
 # Inicio de sesion, roles y manejo de errores
 
-# Revisa que haya una sesion iniciada y, si se dan roles, que el usuario tenga uno de ellos.
-# Regresa la redireccion que toca, o None si puede pasar.
+# revisa que haya sesion iniciada y que el rol tenga acceso
 def revisar_acceso(roles):
   if 'id_usuario' not in session:
     flash('Inicia sesión para continuar.', 'aviso')
@@ -56,16 +53,14 @@ def revisar_acceso(roles):
   return None
 
 
-# Un terapeuta solo trabaja con sus pacientes: los SP y funciones reciben su id.
-# Para administrador y recepcion se manda NULL, que significa "todos".
+# id del terapeuta para filtrar (NULL para admin y recepcion)
 def filtro_terapeuta():
   if session['rol'] == 'terapeuta':
     return session['id_terapeuta']
   return None
 
 
-# La informacion clinica (objetivos, acuerdos, actividades, notas) solo la ven terapeuta y administrador;
-# recepcion maneja lo administrativo (datos del paciente y agenda)
+# lo clinico solo lo ven terapeuta y administrador
 def ve_clinico():
   return session['rol'] in ['terapeuta', 'administrador']
 
@@ -81,8 +76,7 @@ def puede_ver_paciente(id_paciente):
   return puede
 
 
-# Ejecuta un CALL que modifica datos dentro de una transaccion.
-# Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION (o falla otra cosa) hace rollback, asi no queda nada a medias, y muestra el error.
+# CALL que modifica datos: commit si sale bien, rollback si el SP marca error
 def ejecutar(sql, parametros, mensaje_exito):
   conexion = conectar()
   cur = conexion.cursor()
@@ -168,7 +162,7 @@ def logout():
   return redirect(url_for('login'))
 
 
-# Validaciones del lado del servidor (el navegador tambien valida con static/js/validaciones.js, pero eso se puede saltar)
+# validaciones del servidor
 # Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
 def telefono_valido(telefono):
   if len(telefono) < 7 or len(telefono) > 20:
@@ -407,7 +401,7 @@ def expediente(id_paciente):
   acceso = revisar_acceso([])
   if acceso:
     return acceso
-  # Aunque escriba la URL a mano, un terapeuta no abre el expediente de un paciente que no es suyo
+  # un terapeuta solo ve a sus pacientes
   if not puede_ver_paciente(id_paciente):
     flash('Solo puedes ver el expediente de tus pacientes asignados.', 'error')
     return redirect(url_for('pacientes'))
@@ -421,7 +415,7 @@ def expediente(id_paciente):
   cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s", (id_paciente,))
   Sesiones = cur.fetchall()
 
-  # La informacion clinica (objetivos y acuerdos) no la ve recepcion: solo terapeuta y administrador
+  # objetivos y acuerdos (recepcion no los ve)
   Objetivos = None
   Acuerdos = None
   if ve_clinico():
@@ -439,8 +433,7 @@ def expediente(id_paciente):
   if Paciente is None:
     return no_encontrado()
 
-  # Seguimiento longitudinal de cuestionarios (MongoDB): las aplicaciones del paciente de cada
-  # cuestionario, de la primera a la ultima, con su cambio
+  # cuestionarios del paciente (MongoDB)
   Seguimiento = None
   if ve_clinico():
     Seguimiento = []
@@ -449,13 +442,12 @@ def expediente(id_paciente):
         {'id_paciente': id_paciente, 'cuestionario': cuestionario['_id']}).sort('fecha', 1))
       Seguimiento.append((cuestionario, seguimiento(aplicaciones, cuestionario)))
 
-  # Bitacora emocional (MongoDB): los ultimos 10 registros, del mas reciente al mas antiguo
+  # bitacora emocional, ultimos 10
   Bitacoras = None
   if ve_clinico():
     Bitacoras = list(mongo.bitacoras_emocionales.find({'id_paciente': id_paciente}).sort('fecha', -1).limit(10))
 
-  # Datos para las graficas de Highcharts del expediente
-  # Linea: una serie por cuestionario con sus puntuaciones en orden (aplicacion 1, 2, 3...)
+  # datos para las graficas
   series_puntuaciones = []
   categorias_aplicaciones = []
   categorias_objetivos = []
@@ -469,7 +461,7 @@ def expediente(id_paciente):
       series_puntuaciones.append({'name': nombre, 'data': [fila['puntuacion'] for fila in filas]})
       while len(categorias_aplicaciones) < len(filas):
         categorias_aplicaciones.append('Aplicación ' + str(len(categorias_aplicaciones) + 1))
-    # Barras: porcentaje de avance de cada objetivo (objetivo[6] viene de fn_porcentaje_avance)
+    # avance de cada objetivo
     for objetivo in Objetivos:
       categorias_objetivos.append(objetivo[1])
       valores_objetivos.append(float(objetivo[6]))
@@ -509,7 +501,7 @@ def obtener_paciente(id_paciente):
   return Paciente
 
 
-# El resultado es el rango del cuestionario donde cae la puntuacion (los rangos vienen en el documento)
+# busca el resultado segun los rangos del cuestionario
 def interpretar(cuestionario, puntuacion):
   for rango in cuestionario['rangos']:
     if rango['minimo'] <= puntuacion <= rango['maximo']:
@@ -517,10 +509,7 @@ def interpretar(cuestionario, puntuacion):
   return 'Fuera de rango'
 
 
-# Algoritmo de cambio longitudinal: compara cada aplicacion contra la anterior y contra la primera.
-#   cambio = puntuacion actual - puntuacion anterior     cambio % = cambio / anterior * 100
-# Si la escala es "menor_es_mejor", bajar es mejorar. Un cambio es relevante cuando su tamano llega
-# al umbral que define el propio cuestionario (cambio_relevante).
+# compara cada aplicacion con la anterior y con la primera
 def seguimiento(aplicaciones, cuestionario):
   filas = []
   primera = None
@@ -557,7 +546,7 @@ def seguimiento(aplicaciones, cuestionario):
   return filas
 
 
-# Formulario del cuestionario, armado con las preguntas y opciones del documento de MongoDB
+# formulario del cuestionario (las preguntas vienen de MongoDB)
 @app.route('/cuestionario/<int:id_paciente>/<clave>')
 def cuestionario(id_paciente, clave):
   acceso = revisar_acceso(['administrador', 'terapeuta'])
@@ -583,8 +572,7 @@ def cuestionario(id_paciente, clave):
   return render_template('cuestionario.html', Cuestionario=Cuestionario, Paciente=Paciente, Sesiones=Sesiones)
 
 
-# Algoritmo de puntuacion: recorre las preguntas, toma el valor de la opcion elegida, los suma
-# y busca el resultado en los rangos. Cada aplicacion se guarda como un documento nuevo.
+# suma los valores de las respuestas y guarda la aplicacion
 @app.route('/aplica_cuestionario', methods=['POST'])
 def aplica_cuestionario():
   acceso = revisar_acceso(['administrador', 'terapeuta'])
@@ -603,7 +591,7 @@ def aplica_cuestionario():
   puntuacion = 0
   respuestas = []
   for pregunta in Cuestionario['preguntas']:
-    # Cada pregunta llega como p1, p2, ... con el valor de la opcion elegida
+    # las preguntas llegan como p1, p2, ...
     texto = request.form.get('p' + str(pregunta['numero']), '')
     opcion = None
     for posible in pregunta['opciones']:
@@ -641,7 +629,7 @@ def aplica_cuestionario():
   return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
-# Bitacora emocional (MongoDB): estado, intensidad, situacion, comentario y etiquetas
+# Bitacora emocional (MongoDB)
 ESTADOS_EMOCIONALES = ['Ansioso', 'Triste', 'Cansado', 'Tranquilo', 'Contento', 'Enojado']
 
 
@@ -845,8 +833,7 @@ def sesiones():
                          FiltroEstado=estado)
 
 
-# El formulario lista a los pacientes (el mismo SP de la lista de pacientes);
-# la plantilla solo muestra los que tienen terapeuta
+# formulario para programar sesion
 @app.route('/insertar_sesion')
 def insertar_sesion():
   acceso = revisar_acceso(['administrador', 'recepcion'])
@@ -908,7 +895,7 @@ def sesion(id_sesion):
     flash('Solo puedes ver tus propias sesiones.', 'error')
     return redirect(url_for('sesiones'))
 
-  # Actividades de la sesion y objetivos del paciente (para ligar la actividad): solo informacion clinica
+  # actividades y objetivos (solo info clinica)
   Actividades = None
   Objetivos = None
   if ve_clinico():
@@ -933,8 +920,7 @@ def sesion(id_sesion):
                          Objetivos=Objetivos, Hoy=date.today().isoformat(), Nota=Nota)
 
 
-# Revisa que el usuario pueda registrar informacion clinica en esa sesion:
-# terapeuta de la sesion o administrador. Regresa la sesion o None.
+# regresa la sesion si el usuario puede registrar en ella, si no None
 def sesion_clinica(id_sesion):
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None:
@@ -981,14 +967,8 @@ def registra_acuerdo():
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
-# Nota de sesion SOAP (MongoDB): Subjetivo, Objetivo, Analisis y Plan.
-#
-# Algoritmo de resumen (simulado, sin IA real): arma un borrador con los datos estructurados
-#   S = motivo de la sesion + lo que dice el paciente en la transcripcion (lineas "Paciente:")
-#   O = actividades de la sesion (PostgreSQL) + ultimo registro emocional y ultima escala (MongoDB)
-#   A = avance de cada objetivo del plan (PostgreSQL, fn_porcentaje_avance)
-#   P = acuerdos de esta sesion (PostgreSQL)
-# El terapeuta lo revisa, puede guardar nuevas versiones y al final lo aprueba; aprobada ya no cambia.
+# Nota SOAP (MongoDB)
+# el borrador se arma con la transcripcion y los datos de la sesion
 def borrador_soap(Sesion, transcripcion):
   conexion = conectar()
   cur = conexion.cursor()
@@ -1072,8 +1052,7 @@ def genera_nota():
   return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
-# Cada vez que el terapeuta corrige la nota se agrega una version nueva ($push); las anteriores se conservan.
-# El filtro estado = 'borrador' hace que una nota aprobada no se pueda cambiar.
+# guarda una version nueva (solo si la nota sigue en borrador)
 @app.route('/guarda_nota', methods=['POST'])
 def guarda_nota():
   acceso = revisar_acceso(['administrador', 'terapeuta'])
@@ -1156,7 +1135,7 @@ def estado_sesion(id_sesion):
 
 # Consultas: JOINs, agregaciones, subconsultas, CTE y funciones de ventana
 
-# Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion, columnas)
+# (vista, tecnica, titulo, explicacion, columnas)
 CONSULTAS = [
   ('v_sesiones_detalle', 'INNER JOIN (5 tablas)', 'Sesiones con su paciente, terapeuta y área',
    'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.',
@@ -1250,8 +1229,7 @@ def bitacora():
                          Tablas=['pacientes', 'sesiones', 'usuarios'])
 
 
-# Tablero ejecutivo (solo administrador): indicadores agregados con Highcharts, sin nombres de pacientes.
-# Igual que en el ejercicio de clase: la ruta arma los datos y la plantilla los pasa a Highcharts con tojson.
+# Tablero (solo administrador)
 def leer_fechas():
   fecha_inicial = request.args.get('fecha_inicial', str(date.today().year) + '-01-01')
   fecha_final = request.args.get('fecha_final', str(date.today().year) + '-12-31')
@@ -1271,11 +1249,11 @@ def tablero():
   cur.execute("SELECT * FROM v_indicadores")
   Indicadores = cur.fetchone()
 
-  # Pastel: sesiones por estado entre las dos fechas (funcion fn_sesiones_estado)
+  # pastel: sesiones por estado
   cur.execute("SELECT * FROM fn_sesiones_estado(%s::date, %s::date)", (fecha_inicial, fecha_final))
   datos_estados = [{'name': fila[0], 'y': fila[1]} for fila in cur.fetchall()]
 
-  # Columnas: sesiones cerradas por mes, de los anios que cubren las fechas (vista v_sesiones_acumuladas)
+  # columnas: sesiones por mes
   cur.execute("SELECT anio, mes, sesiones_cerradas FROM v_sesiones_acumuladas "
               "WHERE anio BETWEEN EXTRACT(YEAR FROM %s::date) AND EXTRACT(YEAR FROM %s::date)",
               (fecha_inicial, fecha_final))
@@ -1283,7 +1261,7 @@ def tablero():
   categorias_meses = [fila[1] + ' ' + str(fila[0]) for fila in meses]
   valores_meses = [fila[2] for fila in meses]
 
-  # Barras: adherencia por terapeuta (vista v_adherencia_terapeuta, hecha con una CTE)
+  # barras: adherencia por terapeuta
   cur.execute("SELECT terapeuta, adherencia_pct FROM v_adherencia_terapeuta")
   adherencia = cur.fetchall()
   categorias_terapeutas = [fila[0] for fila in adherencia]
@@ -1292,7 +1270,7 @@ def tablero():
   cur.close()
   conexion.close()
 
-  # Columnas: intensidad emocional promedio por estado (MongoDB). Python suma y cuenta por estado.
+  # promedio de intensidad por estado (MongoDB)
   suma = {}
   cuenta = {}
   for registro in mongo.bitacoras_emocionales.find({}, {'estado': 1, 'intensidad': 1}):
@@ -1314,8 +1292,7 @@ def tablero():
                          categorias_emociones=categorias_emociones, valores_emociones=valores_emociones)
 
 
-# Reportes descargables: se arma un CSV en memoria con el modulo csv y se regresa como archivo.
-# El '\ufeff' al inicio hace que Excel muestre bien los acentos.
+# regresa un CSV para descargar ('\ufeff' para que Excel lea bien los acentos)
 def respuesta_csv(nombre_archivo, encabezados, filas):
   salida = io.StringIO()
   escritor = csv.writer(salida)
@@ -1325,7 +1302,7 @@ def respuesta_csv(nombre_archivo, encabezados, filas):
                   headers={'Content-Disposition': 'attachment; filename=' + nombre_archivo})
 
 
-# Sesiones entre las fechas del filtro, anonimizadas (vista v_reporte_sesiones: solo el codigo del paciente)
+# reporte de sesiones sin nombres de pacientes
 @app.route('/reporte_sesiones')
 def reporte_sesiones():
   acceso = revisar_acceso(['administrador'])

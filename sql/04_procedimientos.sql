@@ -1,10 +1,6 @@
--- Funciones: solo consultan y regresan un valor, por eso son funciones y no procedimientos
+-- Funciones
 
--- Porcentaje de avance de un objetivo:
---   (valor actual - valor inicial) / (meta - valor inicial) * 100
--- Sirve igual si la meta es bajar un indicador: arriba y abajo quedan negativos y el
--- resultado sale positivo. Se limita a 0..100 y si aun no hay valor actual el avance es 0.
--- La meta nunca es igual al valor inicial (chk_objetivos_meta), asi que no se divide entre cero.
+-- % de avance: (actual - inicial) / (meta - inicial) * 100, sirve tambien si la meta es bajar
 CREATE FUNCTION fn_porcentaje_avance(
    p_valor_inicial NUMERIC,
    p_valor_actual NUMERIC,
@@ -20,8 +16,7 @@ AS $$
            END;
 $$;
 
--- Adherencia de un paciente: sesiones asistidas (cerradas) entre sesiones programadas que ya
--- pasaron (sin contar las canceladas), por 100. NULL si todavia no tiene sesiones pasadas.
+-- Adherencia: sesiones cerradas / sesiones que ya pasaron (sin canceladas) * 100
 CREATE FUNCTION fn_adherencia(
    p_id_paciente BIGINT
 )
@@ -39,8 +34,7 @@ AS $$
        AND s.estado <> 'cancelada';
 $$;
 
--- Sesiones por estado entre dos fechas, para la grafica de pastel del tablero
--- (como fn_citas_genero del ejercicio de clase: una funcion que regresa una tabla)
+-- Sesiones por estado entre dos fechas (grafica del tablero)
 CREATE FUNCTION fn_sesiones_estado(
    p_fecha_inicial DATE,
    p_fecha_final DATE
@@ -56,8 +50,7 @@ AS $$
      ORDER BY 2 DESC;
 $$;
 
--- Un terapeuta solo puede ver a los pacientes que tiene asignados (caso activo).
--- p_id_terapeuta NULL = el usuario no es terapeuta (administrador o recepcion) y puede ver a todos.
+-- Si el terapeuta tiene asignado al paciente (NULL = no es terapeuta)
 CREATE FUNCTION fn_puede_ver_paciente(
    p_id_terapeuta BIGINT,
    p_id_paciente BIGINT
@@ -75,7 +68,7 @@ $$;
 
 -- Inicio de sesion
 
--- La contraseña se compara en Flask con check_password_hash: aqui solo se lee el hash
+-- la contraseña se revisa en Flask
 CREATE PROCEDURE sp_login(
    IN p_usuario VARCHAR(50),
    OUT p_login REFCURSOR
@@ -99,7 +92,7 @@ $$;
 -- Pacientes
 
 -- p_busqueda: nombre, apellido o codigo (NULL = sin filtro)
--- p_id_terapeuta: si lo pide un terapeuta, solo salen sus pacientes con caso activo (NULL = todos)
+-- p_id_terapeuta: solo sus pacientes (NULL = todos)
 CREATE PROCEDURE sp_obtenerpacientes(
    IN p_busqueda VARCHAR(100),
    IN p_id_terapeuta BIGINT,
@@ -156,9 +149,7 @@ BEGIN
 END;
 $$;
 
--- Registra al paciente y su caso con el terapeuta elegido, en la misma
--- transaccion: si algo falla no se guarda nada.
--- Rechaza un posible duplicado: mismo nombre completo y misma fecha de nacimiento.
+-- Registra al paciente y su asignacion. Rechaza duplicados (nombre y fecha de nacimiento)
 CREATE PROCEDURE sp_insertapaciente(
    IN p_nombres VARCHAR(100),
    IN p_apellidos VARCHAR(100),
@@ -251,8 +242,7 @@ BEGIN
 END;
 $$;
 
--- Baja logica: el paciente queda inactivo, su caso se cierra y se cancelan sus sesiones
--- futuras. No se borra nada, asi que su historial se conserva.
+-- Baja logica: paciente inactivo, caso finalizado y sesiones futuras canceladas
 CREATE PROCEDURE sp_bajapaciente(
   IN p_id_paciente BIGINT
 )
@@ -273,7 +263,7 @@ BEGIN
 
     UPDATE pacientes SET estado = 'inactivo' WHERE id_paciente = p_id_paciente;
 
-    -- Primero las sesiones (la subconsulta busca el caso que todavia esta activo)
+    -- primero las sesiones del caso activo
     UPDATE sesiones SET estado = 'cancelada'
      WHERE id_asignacion IN (SELECT id_asignacion FROM asignaciones
                               WHERE id_paciente = p_id_paciente AND estado = 'activa')
@@ -386,8 +376,7 @@ BEGIN
 END;
 $$;
 
--- Baja logica del terapeuta y de su usuario.
--- No se da de baja a quien todavia tiene pacientes activos.
+-- Baja logica del terapeuta (no si tiene pacientes activos)
 CREATE PROCEDURE sp_bajaterapeuta(
    IN p_id_terapeuta BIGINT
 )
@@ -476,8 +465,7 @@ BEGIN
 END;
 $$;
 
--- Programa una sesion con el terapeuta del paciente: el paciente debe tener un caso activo
--- y la fecha debe ser futura
+-- Programa una sesion (necesita caso activo y fecha futura)
 CREATE PROCEDURE sp_insertasesion(
    IN p_id_paciente BIGINT,
    IN p_fecha_hora TIMESTAMP,
@@ -552,8 +540,7 @@ BEGIN
 END;
 $$;
 
--- Confirmar, cerrar, marcar inasistencia o cancelar (la baja logica de una sesion).
--- Una sesion cerrada ya no cambia y una sesion que todavia no empieza no se puede cerrar.
+-- Cambia el estado de una sesion
 CREATE PROCEDURE sp_cambiaestadosesion(
    IN p_id_sesion BIGINT,
    IN p_estado VARCHAR(20)
@@ -586,8 +573,7 @@ $$;
 
 -- Bitacora
 
--- Anota un inicio (LOGIN) o cierre (LOGOUT) de sesion; al entrar tambien guarda el ultimo acceso.
--- Los cambios a pacientes y sesiones los anotan los triggers de 07_triggers.sql.
+-- Anota LOGIN o LOGOUT en la bitacora
 CREATE PROCEDURE sp_registraacceso(
    IN p_id_usuario BIGINT,
    IN p_operacion VARCHAR(10)
@@ -609,8 +595,7 @@ BEGIN
 END;
 $$;
 
--- Ultimos 200 movimientos de la bitacora, del mas reciente al mas antiguo.
--- p_tabla: pacientes, sesiones o usuarios (NULL = todas)
+-- Ultimos 200 movimientos de la bitacora (p_tabla NULL = todas)
 CREATE PROCEDURE sp_obtenerbitacora(
    IN p_tabla VARCHAR(50),
    OUT p_bitacora REFCURSOR
@@ -634,9 +619,9 @@ END;
 $$;
 
 
--- Flujo clinico: plan, objetivos, avances, actividades y acuerdos
+-- Plan, objetivos, avances, actividades y acuerdos
 
--- Objetivos del plan vigente del paciente con su porcentaje de avance (fn_porcentaje_avance)
+-- Objetivos del plan vigente con su % de avance
 CREATE PROCEDURE sp_objetivospaciente(
    IN p_id_paciente BIGINT,
    OUT p_objetivos REFCURSOR
@@ -662,8 +647,7 @@ BEGIN
 END;
 $$;
 
--- Registra el valor observado de un objetivo del paciente. El trigger trg_avance_objetivo
--- actualiza despues el valor actual y el estado del objetivo.
+-- Registra un avance (el trigger actualiza el objetivo)
 CREATE PROCEDURE sp_registraavance(
    IN p_id_paciente BIGINT,
    IN p_id_objetivo BIGINT,
@@ -674,7 +658,7 @@ AS $$
 DECLARE
     v_estado VARCHAR(20);
 BEGIN
-    -- El objetivo tiene que ser de un plan de ese paciente
+    -- el objetivo tiene que ser de ese paciente
     SELECT o.estado INTO v_estado
       FROM objetivos o
       INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
@@ -698,8 +682,7 @@ BEGIN
 END;
 $$;
 
--- Acuerdos de todas las sesiones del paciente; los pendientes primero.
--- vencido = pendiente con fecha limite ya pasada
+-- Acuerdos del paciente, pendientes primero
 CREATE PROCEDURE sp_acuerdospaciente(
    IN p_id_paciente BIGINT,
    OUT p_acuerdos REFCURSOR
@@ -723,7 +706,7 @@ BEGIN
 END;
 $$;
 
--- Actividades registradas en una sesion, con el objetivo que se trabajo (si tiene)
+-- Actividades de una sesion
 CREATE PROCEDURE sp_actividadessesion(
    IN p_id_sesion BIGINT,
    OUT p_actividades REFCURSOR
@@ -743,8 +726,7 @@ BEGIN
 END;
 $$;
 
--- Registra una actividad de la sesion. Solo mientras la sesion esta en curso: el terapeuta abre
--- la sesion, registra lo que se hizo y la cierra; una sesion cerrada ya no cambia.
+-- Registra una actividad (solo con la sesion en curso)
 CREATE PROCEDURE sp_insertaactividad(
    IN p_id_sesion BIGINT,
    IN p_id_objetivo BIGINT,
@@ -770,7 +752,7 @@ BEGIN
 END;
 $$;
 
--- Nuevo acuerdo o tarea para el paciente, durante la sesion (en curso); la fecha limite no puede ser pasada
+-- Nuevo acuerdo (sesion en curso, fecha limite no pasada)
 CREATE PROCEDURE sp_insertaacuerdo(
    IN p_id_sesion BIGINT,
    IN p_descripcion VARCHAR(300),

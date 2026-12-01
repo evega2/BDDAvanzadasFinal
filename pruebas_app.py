@@ -1,12 +1,4 @@
-# Pruebas funcionales de la aplicacion: entra como cada rol y revisa que cada pagina responda
-# lo esperado (permisos, validaciones y manejo de errores). No guarda nada en las bases: solo
-# lee o intenta operaciones que deben rechazarse.
-#
-#   source alma.env
-#   python3 pruebas_app.py
-#
-# Usa el cliente de pruebas de Flask (app.test_client()): simula el navegador sin abrir un
-# servidor, y session_transaction() pone el usuario en la sesion como si hubiera hecho login.
+# Pruebas de la app por rol: source alma.env && python3 pruebas_app.py
 import re
 import app
 

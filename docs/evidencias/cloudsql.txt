@@ -1,0 +1,3 @@
+DB_HOST=34.51.78.65 DB_NAME=terapia
+terapia|34.51.78.65|on|40|878
+Respaldo listo en /home/evega/respaldos/2026-11-30_1810

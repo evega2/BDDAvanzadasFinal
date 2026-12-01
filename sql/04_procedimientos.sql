@@ -1,6 +1,74 @@
+-- Funciones
+
+-- % de avance: (actual - inicial) / (meta - inicial) * 100, sirve tambien si la meta es bajar
+CREATE FUNCTION fn_porcentaje_avance(
+   p_valor_inicial NUMERIC,
+   p_valor_actual NUMERIC,
+   p_valor_meta NUMERIC
+)
+RETURNS NUMERIC
+LANGUAGE sql
+AS $$
+    SELECT CASE
+             WHEN p_valor_actual IS NULL THEN 0
+             ELSE LEAST(100, GREATEST(0,
+                    ROUND((p_valor_actual - p_valor_inicial) / (p_valor_meta - p_valor_inicial) * 100, 1)))
+           END;
+$$;
+
+-- Adherencia: sesiones cerradas / sesiones que ya pasaron (sin canceladas) * 100
+CREATE FUNCTION fn_adherencia(
+   p_id_paciente BIGINT
+)
+RETURNS NUMERIC
+LANGUAGE sql
+AS $$
+    SELECT CASE
+             WHEN COUNT(*) = 0 THEN NULL
+             ELSE ROUND(SUM(CASE WHEN s.estado = 'cerrada' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1)
+           END
+      FROM sesiones s
+      INNER JOIN asignaciones a ON a.id_asignacion = s.id_asignacion
+     WHERE a.id_paciente = p_id_paciente
+       AND s.fecha_hora <= CURRENT_TIMESTAMP
+       AND s.estado <> 'cancelada';
+$$;
+
+-- Sesiones por estado entre dos fechas (grafica del tablero)
+CREATE FUNCTION fn_sesiones_estado(
+   p_fecha_inicial DATE,
+   p_fecha_final DATE
+)
+RETURNS TABLE(estado TEXT, total BIGINT)
+LANGUAGE sql
+AS $$
+    SELECT e.texto::TEXT, COUNT(*)
+      FROM sesiones s
+      INNER JOIN estados_sesion e ON e.valor = s.estado
+     WHERE s.fecha_hora::DATE BETWEEN p_fecha_inicial AND p_fecha_final
+     GROUP BY e.texto
+     ORDER BY 2 DESC;
+$$;
+
+-- Si el terapeuta tiene asignado al paciente (NULL = no es terapeuta)
+CREATE FUNCTION fn_puede_ver_paciente(
+   p_id_terapeuta BIGINT,
+   p_id_paciente BIGINT
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+AS $$
+    SELECT p_id_terapeuta IS NULL
+        OR EXISTS (SELECT 1 FROM asignaciones
+                    WHERE id_paciente = p_id_paciente
+                      AND id_terapeuta = p_id_terapeuta
+                      AND estado = 'activa');
+$$;
+
+
 -- Inicio de sesion
 
--- La contraseña se compara en Flask con check_password_hash: aqui solo se lee el hash
+-- la contraseña se revisa en Flask
 CREATE PROCEDURE sp_login(
    IN p_usuario VARCHAR(50),
    OUT p_login REFCURSOR
@@ -24,8 +92,10 @@ $$;
 -- Pacientes
 
 -- p_busqueda: nombre, apellido o codigo (NULL = sin filtro)
+-- p_id_terapeuta: solo sus pacientes (NULL = todos)
 CREATE PROCEDURE sp_obtenerpacientes(
    IN p_busqueda VARCHAR(100),
+   IN p_id_terapeuta BIGINT,
    OUT p_pacientes REFCURSOR
 )
 LANGUAGE plpgsql
@@ -45,9 +115,10 @@ BEGIN
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
       LEFT JOIN generos g      ON g.valor = p.genero
       INNER JOIN estados_paciente e ON e.valor = p.estado
-      WHERE p_busqueda IS NULL
-         OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
-         OR p.codigo_paciente ILIKE '%' || p_busqueda || '%'
+      WHERE (p_busqueda IS NULL
+             OR p.nombres || ' ' || p.apellidos ILIKE '%' || p_busqueda || '%'
+             OR p.codigo_paciente ILIKE '%' || p_busqueda || '%')
+        AND (p_id_terapeuta IS NULL OR a.id_terapeuta = p_id_terapeuta)
       ORDER BY p.id_paciente;
 END;
 $$;
@@ -68,7 +139,7 @@ BEGIN
              p.estado, p.codigo_paciente,
              a.id_terapeuta, t.nombres || ' ' || t.apellidos,
              e.texto, EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER,
-             g.texto
+             g.texto, fn_adherencia(p.id_paciente)
       FROM pacientes p
       LEFT JOIN asignaciones a ON a.id_paciente = p.id_paciente AND a.estado = 'activa'
       LEFT JOIN terapeutas t   ON t.id_terapeuta = a.id_terapeuta
@@ -78,9 +149,7 @@ BEGIN
 END;
 $$;
 
--- Registra al paciente y su caso con el terapeuta elegido, en la misma
--- transaccion: si algo falla no se guarda nada.
--- Rechaza un posible duplicado: mismo nombre completo y misma fecha de nacimiento.
+-- Registra al paciente y su asignacion. Rechaza duplicados (nombre y fecha de nacimiento)
 CREATE PROCEDURE sp_insertapaciente(
    IN p_nombres VARCHAR(100),
    IN p_apellidos VARCHAR(100),
@@ -173,8 +242,7 @@ BEGIN
 END;
 $$;
 
--- Baja logica: el paciente queda inactivo, su caso se cierra y se cancelan sus sesiones
--- futuras. No se borra nada, asi que su historial se conserva.
+-- Baja logica: paciente inactivo, caso finalizado y sesiones futuras canceladas
 CREATE PROCEDURE sp_bajapaciente(
   IN p_id_paciente BIGINT
 )
@@ -195,7 +263,7 @@ BEGIN
 
     UPDATE pacientes SET estado = 'inactivo' WHERE id_paciente = p_id_paciente;
 
-    -- Primero las sesiones (la subconsulta busca el caso que todavia esta activo)
+    -- primero las sesiones del caso activo
     UPDATE sesiones SET estado = 'cancelada'
      WHERE id_asignacion IN (SELECT id_asignacion FROM asignaciones
                               WHERE id_paciente = p_id_paciente AND estado = 'activa')
@@ -308,8 +376,7 @@ BEGIN
 END;
 $$;
 
--- Baja logica del terapeuta y de su usuario.
--- No se da de baja a quien todavia tiene pacientes activos.
+-- Baja logica del terapeuta (no si tiene pacientes activos)
 CREATE PROCEDURE sp_bajaterapeuta(
    IN p_id_terapeuta BIGINT
 )
@@ -398,8 +465,7 @@ BEGIN
 END;
 $$;
 
--- Programa una sesion con el terapeuta del paciente: el paciente debe tener un caso activo
--- y la fecha debe ser futura
+-- Programa una sesion (necesita caso activo y fecha futura)
 CREATE PROCEDURE sp_insertasesion(
    IN p_id_paciente BIGINT,
    IN p_fecha_hora TIMESTAMP,
@@ -474,8 +540,7 @@ BEGIN
 END;
 $$;
 
--- Confirmar, cerrar, marcar inasistencia o cancelar (la baja logica de una sesion).
--- Una sesion cerrada ya no cambia y una sesion que todavia no empieza no se puede cerrar.
+-- Cambia el estado de una sesion
 CREATE PROCEDURE sp_cambiaestadosesion(
    IN p_id_sesion BIGINT,
    IN p_estado VARCHAR(20)
@@ -502,5 +567,217 @@ BEGIN
     END IF;
 
     UPDATE sesiones SET estado = p_estado WHERE id_sesion = p_id_sesion;
+END;
+$$;
+
+
+-- Bitacora
+
+-- Anota LOGIN o LOGOUT en la bitacora
+CREATE PROCEDURE sp_registraacceso(
+   IN p_id_usuario BIGINT,
+   IN p_operacion VARCHAR(10)
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_operacion NOT IN ('LOGIN', 'LOGOUT') THEN
+        RAISE EXCEPTION 'Operación de acceso no válida: %', p_operacion;
+    END IF;
+
+    INSERT INTO bitacora (id_usuario, tabla, operacion, id_registro, detalle)
+    VALUES (p_id_usuario, 'usuarios', p_operacion, p_id_usuario,
+            CASE WHEN p_operacion = 'LOGIN' THEN 'Inicio de sesión' ELSE 'Cierre de sesión' END);
+
+    IF p_operacion = 'LOGIN' THEN
+        UPDATE usuarios SET ultimo_acceso = CURRENT_TIMESTAMP WHERE id_usuario = p_id_usuario;
+    END IF;
+END;
+$$;
+
+-- Ultimos 200 movimientos de la bitacora (p_tabla NULL = todas)
+CREATE PROCEDURE sp_obtenerbitacora(
+   IN p_tabla VARCHAR(50),
+   OUT p_bitacora REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_bitacora := 'cursor_bitacora';
+
+    OPEN p_bitacora FOR
+      SELECT to_char(b.fecha, 'DD/MM/YYYY HH24:MI'),
+             COALESCE(u.usuario, '(directo en la base)'),
+             r.nombre, b.tabla, b.operacion, b.detalle
+      FROM bitacora b
+      LEFT JOIN usuarios u ON u.id_usuario = b.id_usuario
+      LEFT JOIN roles r    ON r.id_rol = u.id_rol
+      WHERE p_tabla IS NULL OR b.tabla = p_tabla
+      ORDER BY b.fecha DESC, b.id_bitacora DESC
+      LIMIT 200;
+END;
+$$;
+
+
+-- Plan, objetivos, avances, actividades y acuerdos
+
+-- Objetivos del plan vigente con su % de avance
+CREATE PROCEDURE sp_objetivospaciente(
+   IN p_id_paciente BIGINT,
+   OUT p_objetivos REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_objetivos := 'cursor_objetivos';
+
+    OPEN p_objetivos FOR
+      SELECT o.id_objetivo, o.descripcion, o.indicador,
+             o.valor_inicial, o.valor_actual, o.valor_meta,
+             fn_porcentaje_avance(o.valor_inicial, o.valor_actual, o.valor_meta),
+             o.estado, eo.texto, to_char(o.fecha_objetivo, 'DD/MM/YYYY'),
+             pl.objetivo_general, to_char(pl.fecha_revision, 'DD/MM/YYYY')
+      FROM objetivos o
+      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+      INNER JOIN estados_objetivo eo    ON eo.valor = o.estado
+      WHERE a.id_paciente = p_id_paciente
+        AND pl.estado = 'vigente'
+      ORDER BY o.id_objetivo;
+END;
+$$;
+
+-- Registra un avance (el trigger actualiza el objetivo)
+CREATE PROCEDURE sp_registraavance(
+   IN p_id_paciente BIGINT,
+   IN p_id_objetivo BIGINT,
+   IN p_valor NUMERIC
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    -- el objetivo tiene que ser de ese paciente
+    SELECT o.estado INTO v_estado
+      FROM objetivos o
+      INNER JOIN planes_terapeuticos pl ON pl.id_plan = o.id_plan
+      INNER JOIN asignaciones a         ON a.id_asignacion = pl.id_asignacion
+     WHERE o.id_objetivo = p_id_objetivo
+       AND a.id_paciente = p_id_paciente;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'El objetivo % no es de este paciente', p_id_objetivo;
+    END IF;
+
+    IF v_estado IN ('logrado', 'descartado') THEN
+        RAISE EXCEPTION 'El objetivo ya está %; no se registran más avances', v_estado;
+    END IF;
+
+    IF p_valor < 0 THEN
+        RAISE EXCEPTION 'El valor observado no puede ser negativo';
+    END IF;
+
+    INSERT INTO avances_objetivo (id_objetivo, valor_observado) VALUES (p_id_objetivo, p_valor);
+END;
+$$;
+
+-- Acuerdos del paciente, pendientes primero
+CREATE PROCEDURE sp_acuerdospaciente(
+   IN p_id_paciente BIGINT,
+   OUT p_acuerdos REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_acuerdos := 'cursor_acuerdos';
+
+    OPEN p_acuerdos FOR
+      SELECT ac.descripcion, s.numero_sesion,
+             to_char(ac.fecha_limite, 'DD/MM/YYYY'),
+             ac.estado, ea.texto,
+             (ac.estado = 'pendiente' AND ac.fecha_limite < CURRENT_DATE)
+      FROM acuerdos ac
+      INNER JOIN sesiones s        ON s.id_sesion = ac.id_sesion
+      INNER JOIN asignaciones a    ON a.id_asignacion = s.id_asignacion
+      INNER JOIN estados_acuerdo ea ON ea.valor = ac.estado
+      WHERE a.id_paciente = p_id_paciente
+      ORDER BY CASE WHEN ac.estado = 'pendiente' THEN 0 ELSE 1 END, ac.fecha_limite;
+END;
+$$;
+
+-- Actividades de una sesion
+CREATE PROCEDURE sp_actividadessesion(
+   IN p_id_sesion BIGINT,
+   OUT p_actividades REFCURSOR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    p_actividades := 'cursor_actividades';
+
+    OPEN p_actividades FOR
+      SELECT act.descripcion, o.descripcion,
+             to_char(act.fecha_registro, 'DD/MM/YYYY HH24:MI')
+      FROM actividades_sesion act
+      LEFT JOIN objetivos o ON o.id_objetivo = act.id_objetivo
+      WHERE act.id_sesion = p_id_sesion
+      ORDER BY act.fecha_registro;
+END;
+$$;
+
+-- Registra una actividad (solo con la sesion en curso)
+CREATE PROCEDURE sp_insertaactividad(
+   IN p_id_sesion BIGINT,
+   IN p_id_objetivo BIGINT,
+   IN p_descripcion VARCHAR(300)
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    SELECT estado INTO v_estado FROM sesiones WHERE id_sesion = p_id_sesion;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'No existe la sesión %', p_id_sesion;
+    END IF;
+
+    IF v_estado <> 'en_curso' THEN
+        RAISE EXCEPTION 'Solo se registran actividades en una sesión en curso';
+    END IF;
+
+    INSERT INTO actividades_sesion (id_sesion, id_objetivo, descripcion)
+    VALUES (p_id_sesion, p_id_objetivo, p_descripcion);
+END;
+$$;
+
+-- Nuevo acuerdo (sesion en curso, fecha limite no pasada)
+CREATE PROCEDURE sp_insertaacuerdo(
+   IN p_id_sesion BIGINT,
+   IN p_descripcion VARCHAR(300),
+   IN p_fecha_limite DATE
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+BEGIN
+    SELECT estado INTO v_estado FROM sesiones WHERE id_sesion = p_id_sesion;
+
+    IF v_estado IS NULL THEN
+        RAISE EXCEPTION 'No existe la sesión %', p_id_sesion;
+    END IF;
+
+    IF v_estado <> 'en_curso' THEN
+        RAISE EXCEPTION 'Solo se registran acuerdos en una sesión en curso';
+    END IF;
+
+    IF p_fecha_limite < CURRENT_DATE THEN
+        RAISE EXCEPTION 'La fecha límite del acuerdo no puede ser pasada';
+    END IF;
+
+    INSERT INTO acuerdos (id_sesion, descripcion, fecha_limite)
+    VALUES (p_id_sesion, p_descripcion, p_fecha_limite);
 END;
 $$;

@@ -1,33 +1,48 @@
-from flask import Flask, request, render_template, redirect, url_for, session, flash
+from flask import Flask, request, render_template, redirect, url_for, session, flash, Response
 from werkzeug.security import check_password_hash
-from datetime import date
+from datetime import date, datetime
 import os
+import csv
+import io
 import psycopg
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
-# configuracion: todo sale de variables de entorno (ver alma.env.ejemplo).
-# DB_PASSWORD y SECRET_KEY no tienen valor por defecto: si faltan, la app no arranca.
+# configuracion desde variables de entorno (alma.env)
 DB_HOST = os.environ.get('DB_HOST', 'localhost')
+DB_PORT = os.environ.get('DB_PORT', '5432')
 DB_NAME = os.environ.get('DB_NAME', 'terapia')
 DB_USER = os.environ.get('DB_USER', 'terapia_user')
 DB_PASSWORD = os.environ['DB_PASSWORD']
 app.secret_key = os.environ['SECRET_KEY']
 
+# MongoDB: cuestionarios, aplicaciones, bitacoras emocionales y notas
+MONGO_URI = os.environ.get('MONGO_URI', 'mongodb://localhost:27017')
+MONGO_DB = os.environ.get('MONGO_DB', 'alma')
+mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)[MONGO_DB]
+
 
 def conectar():
-  return psycopg.connect(
+  conexion = psycopg.connect(
     host=DB_HOST,
+    port=DB_PORT,
     dbname=DB_NAME,
     user=DB_USER,
     password=DB_PASSWORD
   )
+  # para que los triggers sepan que usuario hizo el cambio
+  if 'id_usuario' in session:
+    cur = conexion.cursor()
+    cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id_usuario']),))
+    cur.close()
+  return conexion
 
 
 # Inicio de sesion, roles y manejo de errores
 
-# Revisa que haya una sesion iniciada y, si se dan roles, que el usuario tenga uno de ellos.
-# Regresa la redireccion que toca, o None si puede pasar.
+# revisa que haya sesion iniciada y que el rol tenga acceso
 def revisar_acceso(roles):
   if 'id_usuario' not in session:
     flash('Inicia sesión para continuar.', 'aviso')
@@ -38,8 +53,30 @@ def revisar_acceso(roles):
   return None
 
 
-# Ejecuta un CALL que modifica datos dentro de una transaccion.
-# Si todo sale bien hace commit; si el SP lanza un RAISE EXCEPTION (o falla otra cosa) hace rollback, asi no queda nada a medias, y muestra el error.
+# id del terapeuta para filtrar (NULL para admin y recepcion)
+def filtro_terapeuta():
+  if session['rol'] == 'terapeuta':
+    return session['id_terapeuta']
+  return None
+
+
+# lo clinico solo lo ven terapeuta y administrador
+def ve_clinico():
+  return session['rol'] in ['terapeuta', 'administrador']
+
+
+# Pregunta a la base (fn_puede_ver_paciente) si el usuario puede ver a ese paciente
+def puede_ver_paciente(id_paciente):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT fn_puede_ver_paciente(%s, %s)", (filtro_terapeuta(), id_paciente))
+  puede = cur.fetchone()[0]
+  cur.close()
+  conexion.close()
+  return puede
+
+
+# CALL que modifica datos: commit si sale bien, rollback si el SP marca error
 def ejecutar(sql, parametros, mensaje_exito):
   conexion = conectar()
   cur = conexion.cursor()
@@ -62,6 +99,12 @@ def ejecutar(sql, parametros, mensaje_exito):
 def sin_conexion(error):
   return render_template('error.html', Titulo='Sin conexión con la base de datos',
                          Mensaje='Revisa que PostgreSQL esté encendido y que las variables DB_* sean correctas.'), 503
+
+
+@app.errorhandler(PyMongoError)
+def sin_mongo(error):
+  return render_template('error.html', Titulo='Sin conexión con MongoDB',
+                         Mensaje='Revisa que MongoDB esté encendido y que MONGO_URI sea correcta.'), 503
 
 
 # Pagina de error cuando el registro que se pide no existe
@@ -96,17 +139,30 @@ def login():
   session['usuario'] = usuario
   session['rol'] = Datos[2]
   session['id_terapeuta'] = Datos[3]
+  registrar_acceso('LOGIN')
   return redirect(url_for('principal'))
+
+
+# Anota en la bitacora la entrada o salida del usuario de la sesion (sp_registraacceso)
+def registrar_acceso(operacion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_registraacceso(%s, %s)", (session['id_usuario'], operacion))
+  conexion.commit()
+  cur.close()
+  conexion.close()
 
 
 @app.route('/logout', methods=['POST'])
 def logout():
+  if 'id_usuario' in session:
+    registrar_acceso('LOGOUT')
   session.clear()
   flash('Sesión cerrada.', 'exito')
   return redirect(url_for('login'))
 
 
-# Validaciones del lado del servidor (el navegador tambien valida con static/js/validaciones.js, pero eso se puede saltar)
+# validaciones del servidor
 # Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
 def telefono_valido(telefono):
   if len(telefono) < 7 or len(telefono) > 20:
@@ -223,8 +279,8 @@ def pacientes():
   conexion = conectar()
   cur = conexion.cursor()
 
-  # Si no hay busqueda se manda NULL y el SP no filtra
-  cur.execute("CALL sp_obtenerpacientes(%s, NULL)", (busqueda or None,))
+  # Si no hay busqueda se manda NULL y el SP no filtra; un terapeuta solo recibe a sus pacientes
+  cur.execute("CALL sp_obtenerpacientes(%s, %s, NULL)", (busqueda or None, filtro_terapeuta()))
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
@@ -345,6 +401,10 @@ def expediente(id_paciente):
   acceso = revisar_acceso([])
   if acceso:
     return acceso
+  # un terapeuta solo ve a sus pacientes
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes ver el expediente de tus pacientes asignados.', 'error')
+    return redirect(url_for('pacientes'))
   conexion = conectar()
   cur = conexion.cursor()
 
@@ -355,12 +415,265 @@ def expediente(id_paciente):
   cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s", (id_paciente,))
   Sesiones = cur.fetchall()
 
+  # objetivos y acuerdos (recepcion no los ve)
+  Objetivos = None
+  Acuerdos = None
+  if ve_clinico():
+    cur.execute("CALL sp_objetivospaciente(%s, NULL)", (id_paciente,))
+    cur.execute("FETCH ALL FROM cursor_objetivos")
+    Objetivos = cur.fetchall()
+
+    cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (id_paciente,))
+    cur.execute("FETCH ALL FROM cursor_acuerdos")
+    Acuerdos = cur.fetchall()
+
   cur.close()
   conexion.close()
 
   if Paciente is None:
     return no_encontrado()
-  return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones)
+
+  # cuestionarios del paciente (MongoDB)
+  Seguimiento = None
+  if ve_clinico():
+    Seguimiento = []
+    for cuestionario in mongo.cuestionarios.find({'activo': True}):
+      aplicaciones = list(mongo.aplicaciones_cuestionario.find(
+        {'id_paciente': id_paciente, 'cuestionario': cuestionario['_id']}).sort('fecha', 1))
+      Seguimiento.append((cuestionario, seguimiento(aplicaciones, cuestionario)))
+
+  # bitacora emocional, ultimos 10
+  Bitacoras = None
+  if ve_clinico():
+    Bitacoras = list(mongo.bitacoras_emocionales.find({'id_paciente': id_paciente}).sort('fecha', -1).limit(10))
+
+  # datos para las graficas
+  series_puntuaciones = []
+  categorias_aplicaciones = []
+  categorias_objetivos = []
+  valores_objetivos = []
+  if Seguimiento is not None:
+    for cuestionario, filas in Seguimiento:
+      if cuestionario['direccion'] == 'menor_es_mejor':
+        nombre = cuestionario['_id'] + ' (menor es mejor)'
+      else:
+        nombre = cuestionario['_id'] + ' (mayor es mejor)'
+      series_puntuaciones.append({'name': nombre, 'data': [fila['puntuacion'] for fila in filas]})
+      while len(categorias_aplicaciones) < len(filas):
+        categorias_aplicaciones.append('Aplicación ' + str(len(categorias_aplicaciones) + 1))
+    # avance de cada objetivo
+    for objetivo in Objetivos:
+      categorias_objetivos.append(objetivo[1])
+      valores_objetivos.append(float(objetivo[6]))
+
+  return render_template('expediente.html', Paciente=Paciente, Sesiones=Sesiones,
+                         Objetivos=Objetivos, Acuerdos=Acuerdos, Seguimiento=Seguimiento,
+                         Bitacoras=Bitacoras, EstadosEmocionales=ESTADOS_EMOCIONALES,
+                         series_puntuaciones=series_puntuaciones, categorias_aplicaciones=categorias_aplicaciones,
+                         categorias_objetivos=categorias_objetivos, valores_objetivos=valores_objetivos)
+
+
+# Registra el valor observado de un objetivo (el trigger actualiza el objetivo)
+@app.route('/registra_avance', methods=['POST'])
+def registra_avance():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = request.form['id_paciente']
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes registrar avances de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  ejecutar("CALL sp_registraavance(%s, %s, %s)",
+           (id_paciente, request.form['id_objetivo'], request.form['valor']), 'Avance registrado.')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
+
+
+# Cuestionarios (MongoDB)
+
+def obtener_paciente(id_paciente):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_obtenerpaciente(%s, NULL)", (id_paciente,))
+  cur.execute("FETCH ALL FROM cursor_paciente")
+  Paciente = cur.fetchone()
+  cur.close()
+  conexion.close()
+  return Paciente
+
+
+# busca el resultado segun los rangos del cuestionario
+def interpretar(cuestionario, puntuacion):
+  for rango in cuestionario['rangos']:
+    if rango['minimo'] <= puntuacion <= rango['maximo']:
+      return rango['resultado']
+  return 'Fuera de rango'
+
+
+# compara cada aplicacion con la anterior y con la primera
+def seguimiento(aplicaciones, cuestionario):
+  filas = []
+  primera = None
+  anterior = None
+  for aplicacion in aplicaciones:
+    puntuacion = aplicacion['puntuacion']
+    fila = {'fecha': aplicacion['fecha'].strftime('%d/%m/%Y'), 'puntuacion': puntuacion,
+            'resultado': aplicacion['resultado'], 'responsable': aplicacion['responsable'],
+            'cambio_anterior': None, 'pct_anterior': None, 'cambio_primera': None, 'pct_primera': None,
+            'tendencia': '', 'relevante': False}
+    if anterior is None:
+      primera = puntuacion
+    else:
+      cambio = puntuacion - anterior
+      fila['cambio_anterior'] = cambio
+      fila['cambio_primera'] = puntuacion - primera
+      if anterior > 0:
+        fila['pct_anterior'] = round(cambio * 100 / anterior, 1)
+      if primera > 0:
+        fila['pct_primera'] = round((puntuacion - primera) * 100 / primera, 1)
+      if cuestionario['direccion'] == 'menor_es_mejor':
+        mejora = cambio < 0
+      else:
+        mejora = cambio > 0
+      if cambio == 0:
+        fila['tendencia'] = 'Sin cambio'
+      elif mejora:
+        fila['tendencia'] = 'Mejora'
+      else:
+        fila['tendencia'] = 'Empeora'
+      fila['relevante'] = abs(cambio) >= cuestionario['cambio_relevante']
+    anterior = puntuacion
+    filas.append(fila)
+  return filas
+
+
+# formulario del cuestionario (las preguntas vienen de MongoDB)
+@app.route('/cuestionario/<int:id_paciente>/<clave>')
+def cuestionario(id_paciente, clave):
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes aplicar cuestionarios a tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Cuestionario = mongo.cuestionarios.find_one({'_id': clave, 'activo': True})
+  Paciente = obtener_paciente(id_paciente)
+  if Cuestionario is None or Paciente is None:
+    return no_encontrado()
+
+  # Sesiones del paciente (PostgreSQL) para ligar la aplicacion a una sesion
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_sesiones_paciente WHERE id_paciente = %s AND estado IN ('en_curso', 'cerrada') LIMIT 10",
+              (id_paciente,))
+  Sesiones = cur.fetchall()
+  cur.close()
+  conexion.close()
+
+  return render_template('cuestionario.html', Cuestionario=Cuestionario, Paciente=Paciente, Sesiones=Sesiones)
+
+
+# suma los valores de las respuestas y guarda la aplicacion
+@app.route('/aplica_cuestionario', methods=['POST'])
+def aplica_cuestionario():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = int(request.form['id_paciente'])
+  clave = request.form['clave']
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes aplicar cuestionarios a tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Cuestionario = mongo.cuestionarios.find_one({'_id': clave, 'activo': True})
+  Paciente = obtener_paciente(id_paciente)
+  if Cuestionario is None or Paciente is None:
+    return no_encontrado()
+
+  puntuacion = 0
+  respuestas = []
+  for pregunta in Cuestionario['preguntas']:
+    # las preguntas llegan como p1, p2, ...
+    texto = request.form.get('p' + str(pregunta['numero']), '')
+    opcion = None
+    for posible in pregunta['opciones']:
+      if str(posible['valor']) == texto:
+        opcion = posible
+    if opcion is None:
+      flash('Contesta todas las preguntas.', 'error')
+      return redirect(url_for('cuestionario', id_paciente=id_paciente, clave=clave))
+    puntuacion = puntuacion + opcion['valor']
+    respuestas.append({'numero': pregunta['numero'], 'pregunta': pregunta['texto'],
+                       'respuesta': opcion['texto'], 'valor': opcion['valor']})
+
+  resultado = interpretar(Cuestionario, puntuacion)
+  id_sesion = request.form.get('id_sesion') or None
+  if id_sesion:
+    id_sesion = int(id_sesion)
+
+  mongo.aplicaciones_cuestionario.insert_one({
+    'id_paciente': id_paciente,
+    'codigo_paciente': Paciente[11],
+    'id_sesion': id_sesion,
+    'cuestionario': Cuestionario['_id'],
+    'nombre': Cuestionario['nombre'],
+    'version': Cuestionario['version'],
+    'fecha': datetime.now(),
+    'respuestas': respuestas,
+    'puntuacion': puntuacion,
+    'puntuacion_maxima': Cuestionario['puntuacion_maxima'],
+    'resultado': resultado,
+    'responsable': session['usuario'],
+    'id_usuario': session['id_usuario']
+  })
+  flash('Cuestionario guardado: ' + str(puntuacion) + ' de ' + str(Cuestionario['puntuacion_maxima'])
+        + ' (' + resultado + ').', 'exito')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
+
+
+# Bitacora emocional (MongoDB)
+ESTADOS_EMOCIONALES = ['Ansioso', 'Triste', 'Cansado', 'Tranquilo', 'Contento', 'Enojado']
+
+
+@app.route('/registra_bitacora_emocional', methods=['POST'])
+def registra_bitacora_emocional():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_paciente = int(request.form['id_paciente'])
+  if not puede_ver_paciente(id_paciente):
+    flash('Solo puedes registrar bitácoras de tus pacientes.', 'error')
+    return redirect(url_for('pacientes'))
+  Paciente = obtener_paciente(id_paciente)
+  if Paciente is None:
+    return no_encontrado()
+
+  estado = request.form['estado']
+  try:
+    intensidad = int(request.form['intensidad'])
+  except ValueError:
+    intensidad = 0
+  if estado not in ESTADOS_EMOCIONALES or intensidad < 1 or intensidad > 10:
+    flash('Elige un estado y una intensidad del 1 al 10.', 'error')
+    return redirect(url_for('expediente', id_paciente=id_paciente))
+
+  # Las etiquetas llegan separadas por comas y se guardan como arreglo
+  etiquetas = []
+  for etiqueta in request.form['etiquetas'].split(','):
+    if etiqueta.strip():
+      etiquetas.append(etiqueta.strip().lower())
+
+  mongo.bitacoras_emocionales.insert_one({
+    'id_paciente': id_paciente,
+    'codigo_paciente': Paciente[11],
+    'fecha': datetime.now(),
+    'estado': estado,
+    'intensidad': intensidad,
+    'situacion': request.form['situacion'].strip(),
+    'comentario': request.form['comentario'].strip(),
+    'etiquetas': etiquetas,
+    'registro': session['usuario']
+  })
+  flash('Bitácora emocional registrada.', 'exito')
+  return redirect(url_for('expediente', id_paciente=id_paciente))
 
 
 # Terapeutas
@@ -520,8 +833,7 @@ def sesiones():
                          FiltroEstado=estado)
 
 
-# El formulario lista a los pacientes (el mismo SP de la lista de pacientes);
-# la plantilla solo muestra los que tienen terapeuta
+# formulario para programar sesion
 @app.route('/insertar_sesion')
 def insertar_sesion():
   acceso = revisar_acceso(['administrador', 'recepcion'])
@@ -530,7 +842,7 @@ def insertar_sesion():
   conexion = conectar()
   cur = conexion.cursor()
 
-  cur.execute("CALL sp_obtenerpacientes(NULL, NULL)")
+  cur.execute("CALL sp_obtenerpacientes(NULL, NULL, NULL)")
   cur.execute("FETCH ALL FROM cursor_pacientes")
   Pacientes = cur.fetchall()
 
@@ -578,8 +890,212 @@ def sesion(id_sesion):
   Sesion = obtener_sesion(id_sesion)
   if Sesion is None:
     return no_encontrado()
+  # Un terapeuta solo abre sus propias sesiones (Sesion[14] = id del terapeuta del caso)
+  if session['rol'] == 'terapeuta' and Sesion[14] != session['id_terapeuta']:
+    flash('Solo puedes ver tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+
+  # actividades y objetivos (solo info clinica)
+  Actividades = None
+  Objetivos = None
+  if ve_clinico():
+    conexion = conectar()
+    cur = conexion.cursor()
+    cur.execute("CALL sp_actividadessesion(%s, NULL)", (id_sesion,))
+    cur.execute("FETCH ALL FROM cursor_actividades")
+    Actividades = cur.fetchall()
+    cur.execute("CALL sp_objetivospaciente(%s, NULL)", (Sesion[10],))
+    cur.execute("FETCH ALL FROM cursor_objetivos")
+    Objetivos = cur.fetchall()
+    cur.close()
+    conexion.close()
+
+  # Nota SOAP de la sesion (MongoDB), si ya existe
+  Nota = None
+  if ve_clinico():
+    Nota = mongo.notas_sesion.find_one({'id_sesion': id_sesion})
+
   return render_template('sesion.html', Sesion=Sesion, Estados=obtener_estados_sesion(),
-                         Modalidades=obtener_modalidades())
+                         Modalidades=obtener_modalidades(), Actividades=Actividades,
+                         Objetivos=Objetivos, Hoy=date.today().isoformat(), Nota=Nota)
+
+
+# regresa la sesion si el usuario puede registrar en ella, si no None
+def sesion_clinica(id_sesion):
+  Sesion = obtener_sesion(id_sesion)
+  if Sesion is None:
+    return None
+  if session['rol'] == 'terapeuta' and Sesion[14] != session['id_terapeuta']:
+    return None
+  return Sesion
+
+
+@app.route('/registra_actividad', methods=['POST'])
+def registra_actividad():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = request.form['id_sesion']
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes registrar actividades en tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  id_objetivo = request.form['id_objetivo'] or None
+  descripcion = request.form['descripcion'].strip()
+  if not descripcion:
+    flash('Escribe la actividad.', 'error')
+  else:
+    ejecutar("CALL sp_insertaactividad(%s, %s, %s)", (id_sesion, id_objetivo, descripcion),
+             'Actividad registrada.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/registra_acuerdo', methods=['POST'])
+def registra_acuerdo():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = request.form['id_sesion']
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes registrar acuerdos en tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  descripcion = request.form['descripcion'].strip()
+  if not descripcion:
+    flash('Escribe el acuerdo.', 'error')
+  else:
+    ejecutar("CALL sp_insertaacuerdo(%s, %s, %s)",
+             (id_sesion, descripcion, request.form['fecha_limite']), 'Acuerdo registrado.')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+# Nota SOAP (MongoDB)
+# el borrador se arma con la transcripcion y los datos de la sesion
+def borrador_soap(Sesion, transcripcion):
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("CALL sp_actividadessesion(%s, NULL)", (Sesion[0],))
+  cur.execute("FETCH ALL FROM cursor_actividades")
+  Actividades = cur.fetchall()
+  cur.execute("CALL sp_objetivospaciente(%s, NULL)", (Sesion[10],))
+  cur.execute("FETCH ALL FROM cursor_objetivos")
+  Objetivos = cur.fetchall()
+  cur.execute("CALL sp_acuerdospaciente(%s, NULL)", (Sesion[10],))
+  cur.execute("FETCH ALL FROM cursor_acuerdos")
+  Acuerdos = cur.fetchall()
+  cur.close()
+  conexion.close()
+
+  dice = []
+  for linea in transcripcion.splitlines():
+    if linea.strip().lower().startswith('paciente:'):
+      dice.append(linea.strip()[9:].strip())
+  subjetivo = 'Motivo de la sesión: ' + (Sesion[7] or 'seguimiento') + '.'
+  if dice:
+    subjetivo = subjetivo + ' El paciente refiere: ' + ' '.join(dice)
+
+  objetivo = 'Actividades realizadas:'
+  for actividad in Actividades:
+    objetivo = objetivo + '\n- ' + actividad[0]
+  if not Actividades:
+    objetivo = objetivo + ' ninguna registrada.'
+  ultima_bitacora = mongo.bitacoras_emocionales.find_one({'id_paciente': Sesion[10]}, sort=[('fecha', -1)])
+  if ultima_bitacora:
+    objetivo = objetivo + '\nÚltimo registro emocional: ' + ultima_bitacora['estado'] + ', ' \
+               + str(ultima_bitacora['intensidad']) + '/10 (' + ultima_bitacora['fecha'].strftime('%d/%m/%Y') + ').'
+  ultima_escala = mongo.aplicaciones_cuestionario.find_one({'id_paciente': Sesion[10]}, sort=[('fecha', -1)])
+  if ultima_escala:
+    objetivo = objetivo + '\nÚltima escala ' + ultima_escala['cuestionario'] + ': ' + str(ultima_escala['puntuacion']) \
+               + ' de ' + str(ultima_escala['puntuacion_maxima']) + ' (' + ultima_escala['resultado'] + ').'
+
+  analisis = 'Avance de los objetivos del plan:'
+  for objetivo_plan in Objetivos:
+    analisis = analisis + '\n- ' + objetivo_plan[1] + ': ' + str(objetivo_plan[6]) + ' % (' + objetivo_plan[8] + ')'
+  if not Objetivos:
+    analisis = analisis + ' no tiene plan vigente.'
+
+  plan = 'Acuerdos de esta sesión:'
+  for acuerdo in Acuerdos:
+    if acuerdo[1] == Sesion[1]:
+      plan = plan + '\n- ' + acuerdo[0] + ' (para el ' + (acuerdo[2] or '-') + ')'
+  plan = plan + '\nPróxima acción: programar la siguiente sesión de seguimiento.'
+
+  return {'subjetivo': subjetivo, 'objetivo': objetivo, 'analisis': analisis, 'plan': plan}
+
+
+@app.route('/genera_nota', methods=['POST'])
+def genera_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  Sesion = sesion_clinica(id_sesion)
+  if Sesion is None:
+    flash('Solo puedes escribir notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  if Sesion[8] not in ['en_curso', 'cerrada']:
+    flash('La nota se genera cuando la sesión está en curso o cerrada.', 'error')
+    return redirect(url_for('sesion', id_sesion=id_sesion))
+  if mongo.notas_sesion.find_one({'id_sesion': id_sesion}) is not None:
+    flash('La sesión ya tiene nota.', 'error')
+    return redirect(url_for('sesion', id_sesion=id_sesion))
+
+  transcripcion = request.form['transcripcion'].strip()
+  mongo.notas_sesion.insert_one({
+    'id_sesion': id_sesion,
+    'id_paciente': Sesion[10],
+    'codigo_paciente': Sesion[12],
+    'estado': 'borrador',
+    'transcripcion': transcripcion,
+    'versiones': [{'numero': 1, 'fecha': datetime.now(), 'usuario': session['usuario'],
+                   'origen': 'Borrador automático', 'soap': borrador_soap(Sesion, transcripcion)}]
+  })
+  flash('Borrador SOAP generado. Revísalo antes de aprobarlo.', 'exito')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+# guarda una version nueva (solo si la nota sigue en borrador)
+@app.route('/guarda_nota', methods=['POST'])
+def guarda_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes escribir notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  Nota = mongo.notas_sesion.find_one({'id_sesion': id_sesion})
+  if Nota is None:
+    return no_encontrado()
+
+  soap = {'subjetivo': request.form['subjetivo'].strip(), 'objetivo': request.form['objetivo'].strip(),
+          'analisis': request.form['analisis'].strip(), 'plan': request.form['plan'].strip()}
+  version = {'numero': len(Nota['versiones']) + 1, 'fecha': datetime.now(), 'usuario': session['usuario'],
+             'origen': 'Edición del terapeuta', 'soap': soap}
+  resultado = mongo.notas_sesion.update_one({'id_sesion': id_sesion, 'estado': 'borrador'},
+                                            {'$push': {'versiones': version}})
+  if resultado.matched_count == 0:
+    flash('La nota ya está aprobada y no se puede modificar.', 'error')
+  else:
+    flash('Nota guardada (versión ' + str(version['numero']) + ').', 'exito')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
+
+
+@app.route('/aprueba_nota', methods=['POST'])
+def aprueba_nota():
+  acceso = revisar_acceso(['administrador', 'terapeuta'])
+  if acceso:
+    return acceso
+  id_sesion = int(request.form['id_sesion'])
+  if sesion_clinica(id_sesion) is None:
+    flash('Solo puedes aprobar notas de tus propias sesiones.', 'error')
+    return redirect(url_for('sesiones'))
+  resultado = mongo.notas_sesion.update_one(
+    {'id_sesion': id_sesion, 'estado': 'borrador'},
+    {'$set': {'estado': 'aprobada', 'aprobada_por': session['usuario'], 'fecha_aprobacion': datetime.now()}})
+  if resultado.matched_count == 0:
+    flash('La nota no existe o ya estaba aprobada.', 'error')
+  else:
+    flash('Nota aprobada: ya no se puede modificar.', 'exito')
+  return redirect(url_for('sesion', id_sesion=id_sesion))
 
 
 @app.route('/actualizar_sesion', methods=['POST'])
@@ -619,7 +1135,7 @@ def estado_sesion(id_sesion):
 
 # Consultas: JOINs, agregaciones, subconsultas, CTE y funciones de ventana
 
-# Cada consulta es una vista de 05_vistas.sql: (vista, tecnica, titulo, explicacion, columnas)
+# (vista, tecnica, titulo, explicacion, columnas)
 CONSULTAS = [
   ('v_sesiones_detalle', 'INNER JOIN (5 tablas)', 'Sesiones con su paciente, terapeuta y área',
    'Une sesiones, asignaciones, pacientes, terapeutas y áreas. Solo salen las filas que tienen pareja en todas las tablas.',
@@ -651,9 +1167,15 @@ CONSULTAS = [
   ('v_adherencia_terapeuta', 'CTE (WITH)', 'Adherencia por terapeuta',
    'Dos consultas con nombre (programadas y asistidas) que se usan como tablas en la consulta final.',
    ['Terapeuta', 'Programadas', 'Asistidas', 'Adherencia %']),
-  ('v_ranking_terapeutas', 'ROW_NUMBER y RANK', 'Ranking de terapeutas (90 días)',
-   'ROW_NUMBER numera las filas; RANK repite el lugar cuando dos terapeutas empatan.',
-   ['ROW_NUMBER', 'RANK', 'Terapeuta', 'Área', 'Sesiones cerradas']),
+  ('v_ranking_terapeutas', 'ROW_NUMBER, RANK y DENSE_RANK', 'Ranking de terapeutas (90 días)',
+   'ROW_NUMBER numera las filas; RANK repite el lugar en un empate y se salta los siguientes (1, 2, 2, 4); DENSE_RANK repite sin saltarse (1, 2, 2, 3).',
+   ['ROW_NUMBER', 'RANK', 'DENSE_RANK', 'Terapeuta', 'Área', 'Sesiones cerradas']),
+  ('v_evolucion_objetivos', 'LAG, LEAD y AVG OVER', 'Evolución de cada objetivo',
+   'Por cada objetivo (PARTITION BY) y en orden de fecha: LAG trae el valor anterior, LEAD el siguiente y AVG OVER el promedio acumulado. Solo el código del paciente.',
+   ['Código', 'Objetivo', 'Fecha', 'Valor', 'Anterior', 'Cambio', 'Siguiente', 'Promedio acumulado']),
+  ('v_sesiones_acumuladas', 'SUM OVER', 'Sesiones cerradas por mes y acumulado',
+   'GROUP BY cuenta las sesiones de cada mes y SUM(...) OVER (ORDER BY mes) las va sumando mes tras mes.',
+   ['Año', 'Mes', 'Sesiones cerradas', 'Acumulado']),
 ]
 
 
@@ -683,3 +1205,132 @@ def consultas():
 
   # Consulta[4] son los titulos de las columnas de la vista
   return render_template('consultas.html', Consultas=CONSULTAS, Consulta=Consulta, Filas=Filas)
+
+
+# Bitacora: quien hizo cada operacion (solo el administrador)
+@app.route('/bitacora')
+def bitacora():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  tabla = request.args.get('tabla') or None
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("CALL sp_obtenerbitacora(%s, NULL)", (tabla,))
+  cur.execute("FETCH ALL FROM cursor_bitacora")
+  Movimientos = cur.fetchall()
+
+  cur.close()
+  conexion.close()
+
+  return render_template('bitacora.html', Movimientos=Movimientos, Filtro=tabla,
+                         Tablas=['pacientes', 'sesiones', 'usuarios'])
+
+
+# Tablero (solo administrador)
+def leer_fechas():
+  fecha_inicial = request.args.get('fecha_inicial', str(date.today().year) + '-01-01')
+  fecha_final = request.args.get('fecha_final', str(date.today().year) + '-12-31')
+  return fecha_inicial, fecha_final
+
+
+@app.route('/tablero')
+def tablero():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  fecha_inicial, fecha_final = leer_fechas()
+
+  conexion = conectar()
+  cur = conexion.cursor()
+
+  cur.execute("SELECT * FROM v_indicadores")
+  Indicadores = cur.fetchone()
+
+  # pastel: sesiones por estado
+  cur.execute("SELECT * FROM fn_sesiones_estado(%s::date, %s::date)", (fecha_inicial, fecha_final))
+  datos_estados = [{'name': fila[0], 'y': fila[1]} for fila in cur.fetchall()]
+
+  # columnas: sesiones por mes
+  cur.execute("SELECT anio, mes, sesiones_cerradas FROM v_sesiones_acumuladas "
+              "WHERE anio BETWEEN EXTRACT(YEAR FROM %s::date) AND EXTRACT(YEAR FROM %s::date)",
+              (fecha_inicial, fecha_final))
+  meses = cur.fetchall()
+  categorias_meses = [fila[1] + ' ' + str(fila[0]) for fila in meses]
+  valores_meses = [fila[2] for fila in meses]
+
+  # barras: adherencia por terapeuta
+  cur.execute("SELECT terapeuta, adherencia_pct FROM v_adherencia_terapeuta")
+  adherencia = cur.fetchall()
+  categorias_terapeutas = [fila[0] for fila in adherencia]
+  valores_adherencia = [float(fila[1]) for fila in adherencia]
+
+  cur.close()
+  conexion.close()
+
+  # promedio de intensidad por estado (MongoDB)
+  suma = {}
+  cuenta = {}
+  for registro in mongo.bitacoras_emocionales.find({}, {'estado': 1, 'intensidad': 1}):
+    estado = registro['estado']
+    suma[estado] = suma.get(estado, 0) + registro['intensidad']
+    cuenta[estado] = cuenta.get(estado, 0) + 1
+  categorias_emociones = ESTADOS_EMOCIONALES
+  valores_emociones = []
+  for estado in categorias_emociones:
+    if cuenta.get(estado):
+      valores_emociones.append(round(suma[estado] / cuenta[estado], 1))
+    else:
+      valores_emociones.append(0)
+
+  return render_template('tablero.html', Indicadores=Indicadores, fecha_inicial=fecha_inicial,
+                         fecha_final=fecha_final, datos_estados=datos_estados,
+                         categorias_meses=categorias_meses, valores_meses=valores_meses,
+                         categorias_terapeutas=categorias_terapeutas, valores_adherencia=valores_adherencia,
+                         categorias_emociones=categorias_emociones, valores_emociones=valores_emociones)
+
+
+# regresa un CSV para descargar ('\ufeff' para que Excel lea bien los acentos)
+def respuesta_csv(nombre_archivo, encabezados, filas):
+  salida = io.StringIO()
+  escritor = csv.writer(salida)
+  escritor.writerow(encabezados)
+  escritor.writerows(filas)
+  return Response('\ufeff' + salida.getvalue(), mimetype='text/csv',
+                  headers={'Content-Disposition': 'attachment; filename=' + nombre_archivo})
+
+
+# reporte de sesiones sin nombres de pacientes
+@app.route('/reporte_sesiones')
+def reporte_sesiones():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  fecha_inicial, fecha_final = leer_fechas()
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_reporte_sesiones WHERE fecha BETWEEN %s::date AND %s::date",
+              (fecha_inicial, fecha_final))
+  Filas = cur.fetchall()
+  cur.close()
+  conexion.close()
+  return respuesta_csv('sesiones_' + fecha_inicial + '_' + fecha_final + '.csv',
+                       ['Codigo paciente', 'Area', 'Fecha', 'Hora', 'Numero de sesion', 'Modalidad', 'Estado', 'Duracion (min)'],
+                       Filas)
+
+
+@app.route('/reporte_adherencia')
+def reporte_adherencia():
+  acceso = revisar_acceso(['administrador'])
+  if acceso:
+    return acceso
+  conexion = conectar()
+  cur = conexion.cursor()
+  cur.execute("SELECT * FROM v_adherencia_terapeuta")
+  Filas = cur.fetchall()
+  cur.close()
+  conexion.close()
+  return respuesta_csv('adherencia_terapeutas.csv',
+                       ['Terapeuta', 'Sesiones programadas', 'Sesiones asistidas', 'Adherencia %'], Filas)

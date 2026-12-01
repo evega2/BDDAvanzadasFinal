@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tablero · ALMA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+  <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+  <script src="https://code.highcharts.com/highcharts.js"></script>
+</head>
+<body>
+<nav class="barra-nav">
+  <a class="marca" href="/">ALMA<span>Seguimiento terapéutico</span></a>
+  <ul>
+    <li><a href="/">Inicio</a></li>
+    <li><a href="/sesiones">Agenda</a></li>
+    <li><a href="/pacientes">Pacientes</a></li>
+    {% if session['rol'] == 'administrador' or session['rol'] == 'recepcion' %}
+    <li><a href="/terapeutas">Terapeutas</a></li>
+    {% endif %}
+    {% if session['rol'] == 'administrador' %}
+    <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    <li><a href="/tablero" class="activo">Tablero</a></li>
+    {% endif %}
+  </ul>
+  <div class="cuenta">
+    <span class="usuario">{{ session['usuario'] }}</span>
+    <span class="rol">{{ session['rol'] }}</span>
+    <form action="/logout" method="POST" class="en-linea">
+      <button type="submit" class="chico salir">Salir</button>
+    </form>
+  </div>
+</nav>
+
+{% if get_flashed_messages() %}
+<div class="mensajes">
+  {% for mensaje in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ mensaje[0] }}">{{ mensaje[1] }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+
+<div class="contenido">
+<div class="encabezado">
+  <div>
+    <h1>Tablero ejecutivo</h1>
+    <p class="subtitulo">Indicadores agregados, sin nombres de pacientes</p>
+  </div>
+</div>
+
+<form method="GET" action="/tablero" class="filtros">
+  <label for="fecha_inicial">Fecha inicial:</label>
+  <input type="date" id="fecha_inicial" name="fecha_inicial" value="{{ fecha_inicial }}" required>
+  <label for="fecha_final">Fecha final:</label>
+  <input type="date" id="fecha_final" name="fecha_final" value="{{ fecha_final }}" required>
+  <button type="submit">Consultar</button>
+</form>
+
+<div class="tarjetas">
+  <div class="tarjeta">
+    <span class="cifra">{{ Indicadores[0] }}</span>
+    <span class="etiqueta">Pacientes activos</span>
+  </div>
+  <div class="tarjeta">
+    <span class="cifra">{{ Indicadores[1] }}</span>
+    <span class="etiqueta">Terapeutas activos</span>
+  </div>
+  <div class="tarjeta">
+    <span class="cifra">{{ Indicadores[3] }}</span>
+    <span class="etiqueta">Sesiones en los próximos 7 días</span>
+  </div>
+  <div class="tarjeta {% if Indicadores[4] > 0 %}alerta{% endif %}">
+    <span class="cifra">{{ Indicadores[4] }}</span>
+    <span class="etiqueta">Sesiones sin cerrar</span>
+  </div>
+</div>
+
+<div class="graficas">
+  <section class="panel">
+    <div id="grafica_estados" class="grafica"></div>
+  </section>
+  <section class="panel">
+    <div id="grafica_meses" class="grafica"></div>
+  </section>
+  <section class="panel">
+    <div id="grafica_adherencia" class="grafica"></div>
+  </section>
+  <section class="panel">
+    <div id="grafica_emociones" class="grafica"></div>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-titulo"><h2>Reportes descargables</h2></div>
+  <p>
+    <a class="boton secundario" href="/reporte_sesiones?fecha_inicial={{ fecha_inicial }}&fecha_final={{ fecha_final }}">Descargar sesiones (CSV, anonimizado)</a>
+    <a class="boton secundario" href="/reporte_adherencia">Descargar adherencia por terapeuta (CSV)</a>
+  </p>
+  <p class="nota">El reporte de sesiones usa las fechas del filtro y solo lleva el código del paciente, nunca su nombre.</p>
+</section>
+</div>
+
+<script>
+  Highcharts.chart('grafica_estados', {
+    chart: { type: 'pie' },
+    title: { text: 'Sesiones por estado' },
+    tooltip: { pointFormat: '{series.name}: <b>{point.y}</b> ({point.percentage:.1f}%)' },
+    plotOptions: {
+      pie: {
+        allowPointSelect: true,
+        cursor: 'pointer',
+        dataLabels: { enabled: true, format: '{point.name}: {point.percentage:.1f}%' }
+      }
+    },
+    series: [{ name: 'Sesiones', colorByPoint: true, data: {{ datos_estados | tojson }} }]
+  });
+
+  Highcharts.chart('grafica_meses', {
+    chart: { type: 'column' },
+    title: { text: 'Sesiones cerradas por mes' },
+    xAxis: { categories: {{ categorias_meses | tojson }} },
+    yAxis: { min: 0, title: { text: 'Sesiones' } },
+    series: [{ name: 'Sesiones cerradas', data: {{ valores_meses | tojson }} }]
+  });
+
+  Highcharts.chart('grafica_adherencia', {
+    chart: { type: 'bar' },
+    title: { text: 'Adherencia por terapeuta (%)' },
+    xAxis: { categories: {{ categorias_terapeutas | tojson }} },
+    yAxis: { min: 0, max: 100, title: { text: '%' } },
+    series: [{ name: 'Adherencia', data: {{ valores_adherencia | tojson }} }]
+  });
+
+  Highcharts.chart('grafica_emociones', {
+    chart: { type: 'column' },
+    title: { text: 'Intensidad emocional promedio por estado' },
+    xAxis: { categories: {{ categorias_emociones | tojson }} },
+    yAxis: { min: 0, max: 10, title: { text: 'Intensidad (1 a 10)' } },
+    series: [{ name: 'Promedio', data: {{ valores_emociones | tojson }} }]
+  });
+</script>
+<p class="aviso">ALMA no sustituye la atención profesional ni debe usarse para responder a emergencias. En una emergencia, llama al 911.</p>
+</body>
+</html>

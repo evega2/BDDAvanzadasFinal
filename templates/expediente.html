@@ -6,6 +6,7 @@
   <title>{{ Paciente[1] }} {{ Paciente[2] }} · ALMA</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
   <script src="{{ url_for('static', filename='js/validaciones.js') }}" defer></script>
+  <script src="https://code.highcharts.com/highcharts.js"></script>
 </head>
 <body>
 <nav class="barra-nav">
@@ -19,6 +20,8 @@
     {% endif %}
     {% if session['rol'] == 'administrador' %}
     <li><a href="/consultas">Consultas</a></li>
+    <li><a href="/bitacora">Bitácora</a></li>
+    <li><a href="/tablero">Tablero</a></li>
     {% endif %}
   </ul>
   <div class="cuenta">
@@ -43,7 +46,8 @@
   <div>
     <p class="migas"><a href="/pacientes">Pacientes</a> / {{ Paciente[11] }}</p>
     <h1>{{ Paciente[1] }} {{ Paciente[2] }} <span class="insignia {{ Paciente[10] }}">{{ Paciente[14] }}</span></h1>
-    <p class="subtitulo">{{ Paciente[15] }} años · {% if Paciente[13] %}Atiende {{ Paciente[13] }}{% else %}Sin terapeuta asignado{% endif %}</p>
+    <p class="subtitulo">{{ Paciente[15] }} años · {% if Paciente[13] %}Atiende {{ Paciente[13] }}{% else %}Sin terapeuta asignado{% endif %}
+      · Adherencia: {% if Paciente[17] is not none %}{{ Paciente[17] }} %{% else %}sin sesiones pasadas{% endif %}</p>
   </div>
   {% if (session['rol'] == 'administrador' or session['rol'] == 'recepcion') and Paciente[10] == 'activo' %}
   <div class="acciones">
@@ -85,6 +89,163 @@
 </section>
 </div>
 
+{% if Seguimiento is not none %}
+<section class="panel">
+  <div class="panel-titulo"><h2>Cuestionarios y seguimiento longitudinal</h2></div>
+  {% for cuestionario, filas in Seguimiento %}
+  <h3>{{ cuestionario['nombre'] }} <span class="nota">v{{ cuestionario['version'] }} · máximo {{ cuestionario['puntuacion_maxima'] }} · {% if cuestionario['direccion'] == 'menor_es_mejor' %}menor es mejor{% else %}mayor es mejor{% endif %}</span></h3>
+  {% if Paciente[10] == 'activo' %}
+  <p><a class="boton secundario" href="/cuestionario/{{ Paciente[0] }}/{{ cuestionario['_id'] }}">Aplicar {{ cuestionario['_id'] }}</a></p>
+  {% endif %}
+  {% if not filas %}
+  <p class="vacio">Todavía no se ha aplicado.</p>
+  {% else %}
+  <div class="tabla-movil">
+  <table class="lista">
+    <tr><th>Fecha</th><th>Puntuación</th><th>Resultado</th><th>Contra la anterior</th><th>Contra la primera</th><th>Tendencia</th><th>Aplicó</th></tr>
+    {% for fila in filas %}
+    <tr>
+      <td class="sin-salto">{{ fila['fecha'] }}</td>
+      <td>{{ fila['puntuacion'] }}</td>
+      <td>{{ fila['resultado'] }}</td>
+      <td class="sin-salto">{% if fila['cambio_anterior'] is not none %}{{ '%+d' % fila['cambio_anterior'] }}{% if fila['pct_anterior'] is not none %} ({{ '%+.1f' % fila['pct_anterior'] }} %){% endif %}{% else %}-{% endif %}</td>
+      <td class="sin-salto">{% if fila['cambio_primera'] is not none %}{{ '%+d' % fila['cambio_primera'] }}{% if fila['pct_primera'] is not none %} ({{ '%+.1f' % fila['pct_primera'] }} %){% endif %}{% else %}primera{% endif %}</td>
+      <td>{% if fila['tendencia'] == 'Mejora' %}<span class="insignia logrado">Mejora</span>{% elif fila['tendencia'] == 'Empeora' %}<span class="insignia no_asistio">Empeora</span>{% else %}{{ fila['tendencia'] }}{% endif %}
+          {% if fila['relevante'] %}<span class="insignia pendiente">Cambio relevante</span>{% endif %}</td>
+      <td>{{ fila['responsable'] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% set total = filas | sum(attribute='puntuacion') %}
+  <p class="nota">Aplicaciones: {{ filas | length }} · promedio: {{ '%.1f' % (total / (filas | length)) }} · última: {{ filas[-1]['resultado'] }}</p>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if Seguimiento is not none %}
+<div class="graficas">
+  <section class="panel">
+    <div id="grafica_puntuaciones" class="grafica"></div>
+  </section>
+  <section class="panel">
+    <div id="grafica_objetivos" class="grafica"></div>
+  </section>
 </div>
+<script>
+  Highcharts.chart('grafica_puntuaciones', {
+    title: { text: 'Evolución de puntuaciones' },
+    xAxis: { categories: {{ categorias_aplicaciones | tojson }} },
+    yAxis: { min: 0, title: { text: 'Puntuación' } },
+    series: {{ series_puntuaciones | tojson }}
+  });
+
+  Highcharts.chart('grafica_objetivos', {
+    chart: { type: 'bar' },
+    title: { text: 'Avance de objetivos (%)' },
+    xAxis: { categories: {{ categorias_objetivos | tojson }} },
+    yAxis: { min: 0, max: 100, title: { text: '%' } },
+    series: [{ name: 'Avance', data: {{ valores_objetivos | tojson }} }]
+  });
+</script>
+{% endif %}
+
+{% if Bitacoras is not none %}
+<section class="panel">
+  <div class="panel-titulo"><h2>Bitácora emocional</h2></div>
+  {% if Paciente[10] == 'activo' %}
+  <form action="/registra_bitacora_emocional" method="POST" class="filtros">
+    <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+    <select name="estado" required>
+      <option value="">Estado</option>
+      {% for estado in EstadosEmocionales %}<option value="{{ estado }}">{{ estado }}</option>{% endfor %}
+    </select>
+    <input type="number" name="intensidad" class="corto" min="1" max="10" placeholder="1-10" required>
+    <input type="text" name="situacion" maxlength="100" placeholder="Situación relacionada">
+    <input type="text" name="etiquetas" maxlength="100" placeholder="Etiquetas, separadas por coma">
+    <input type="text" name="comentario" maxlength="300" placeholder="Comentario">
+    <button type="submit" class="secundario">Registrar</button>
+  </form>
+  {% endif %}
+  {% if not Bitacoras %}
+  <p class="vacio">No hay registros.</p>
+  {% else %}
+  <table class="lista">
+    <tr><th>Fecha</th><th>Estado</th><th>Intensidad</th><th>Situación</th><th>Comentario</th><th>Etiquetas</th></tr>
+    {% for registro in Bitacoras %}
+    <tr>
+      <td class="sin-salto">{{ registro['fecha'].strftime('%d/%m/%Y') }}</td>
+      <td>{{ registro['estado'] }}</td>
+      <td>{{ registro['intensidad'] }} / 10</td>
+      <td>{{ registro['situacion'] or '-' }}</td>
+      <td>{{ registro['comentario'] or '' }}</td>
+      <td>{{ registro['etiquetas'] | join(', ') }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if Objetivos is not none %}
+{# Objetivo: [0] id, [1] descripcion, [2] indicador, [3] inicial, [4] actual, [5] meta, [6] % avance,
+   [7] estado, [8] estado texto, [9] fecha objetivo, [10] objetivo general del plan, [11] revision del plan #}
+<section class="panel">
+  <div class="panel-titulo"><h2>Plan terapéutico y objetivos</h2></div>
+  {% if not Objetivos %}
+  <p class="vacio">No tiene un plan vigente con objetivos.</p>
+  {% else %}
+  <p><b>Objetivo general:</b> {{ Objetivos[0][10] }} · <span class="nota">revisión del plan: {{ Objetivos[0][11] }}</span></p>
+  <div class="tabla-movil">
+  <table class="lista">
+    <tr><th>Objetivo</th><th>Inicial</th><th>Actual</th><th>Meta</th><th>Avance</th><th>Estado</th><th>Registrar avance</th></tr>
+    {% for objetivo in Objetivos %}
+    <tr>
+      <td>{{ objetivo[1] }}<br><span class="nota">{{ objetivo[2] }} · para el {{ objetivo[9] or '-' }}</span></td>
+      <td>{{ objetivo[3] }}</td>
+      <td>{{ objetivo[4] if objetivo[4] is not none else '-' }}</td>
+      <td>{{ objetivo[5] }}</td>
+      <td class="sin-salto">{{ objetivo[6] }} %</td>
+      <td><span class="insignia {{ objetivo[7] }}">{{ objetivo[8] }}</span></td>
+      <td>
+        {% if objetivo[7] != 'logrado' and objetivo[7] != 'descartado' %}
+        <form action="/registra_avance" method="POST" class="en-linea">
+          <input type="hidden" name="id_paciente" value="{{ Paciente[0] }}">
+          <input type="hidden" name="id_objetivo" value="{{ objetivo[0] }}">
+          <input type="number" name="valor" class="corto" step="0.01" min="0" required>
+          <button type="submit" class="chico">Guardar</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{# Acuerdo: [0] descripcion, [1] numero de sesion, [2] fecha limite, [3] estado, [4] estado texto, [5] vencido #}
+<section class="panel">
+  <div class="panel-titulo"><h2>Acuerdos y tareas</h2></div>
+  {% if not Acuerdos %}
+  <p class="vacio">No hay acuerdos registrados.</p>
+  {% else %}
+  <table class="lista">
+    {% for acuerdo in Acuerdos %}
+    <tr>
+      <td>{{ acuerdo[0] }}</td>
+      <td class="sin-salto">Sesión {{ acuerdo[1] }}</td>
+      <td class="sin-salto">{{ acuerdo[2] or '-' }}</td>
+      <td>{% if acuerdo[5] %}<span class="insignia vencido">Vencido</span>{% else %}<span class="insignia {{ acuerdo[3] }}">{{ acuerdo[4] }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+
+</div>
+<p class="aviso">ALMA no sustituye la atención profesional ni debe usarse para responder a emergencias. En una emergencia, llama al 911.</p>
 </body>
 </html>

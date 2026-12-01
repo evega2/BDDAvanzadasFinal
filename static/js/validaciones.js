@@ -1,8 +1,4 @@
-// ALMA · validaciones en el navegador.
-// Cada formulario llama a su funcion con onsubmit="return validar...()".
-// Si la funcion regresa false, el formulario no se envia.
-// Ayudan a corregir antes de enviar, pero no sustituyen las del servidor:
-// Flask y los stored procedures vuelven a validar todo.
+// Validaciones de los formularios (el servidor vuelve a validar)
 
 // Fecha de hoy en el formato de los <input type="date">: YYYY-MM-DD
 function hoy() {
@@ -18,8 +14,7 @@ function hoy() {
   return d.getFullYear() + '-' + mes + '-' + dia;
 }
 
-// Un telefono tiene de 7 a 20 caracteres: digitos, espacios, +, - y parentesis
-// (la misma regla que telefono_valido en app.py)
+// Telefono: 7 a 20 caracteres, digitos, espacios, +, - y parentesis
 function telefonoValido(telefono) {
   if (telefono.length < 7 || telefono.length > 20) {
     return false;

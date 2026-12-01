@@ -402,3 +402,15 @@ pre {
   .tarjetas { grid-template-columns: repeat(2, 1fr); }
   .cifra { font-size: 24px; }
 }
+
+/* Campo numerico corto dentro de una tabla (registrar avance) */
+.corto { width: 90px; min-width: 0; }
+
+/* Tablero: graficas de Highcharts en dos columnas */
+.graficas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.graficas .panel { margin: 0; }
+.grafica { height: 320px; }
+@media (max-width: 800px) { .graficas { grid-template-columns: 1fr; } }
+
+/* Aviso al pie de todas las paginas */
+.aviso { max-width: 1100px; margin: 32px auto 24px; padding: 0 16px; text-align: center; font-size: 13px; color: var(--suave); }

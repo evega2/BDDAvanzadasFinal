@@ -4,6 +4,7 @@ Proyecto final de Bases de Datos Avanzadas.
 
 **Página:** http://34.51.83.232:5000
 **Repositorio:** https://github.com/evega2/BDDAvanzadasFinal
+**Video YT** https://youtu.be/w6KDeJCo0wc
 
 admin - administrador |
 recepcion - recepción |
